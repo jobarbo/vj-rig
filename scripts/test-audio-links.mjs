@@ -16,7 +16,7 @@ const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${
 function rig({store = {}, realAudioKnob = false} = {}) {
 	const ls = new Map(Object.entries(store).map(([k, v]) => [k, JSON.stringify(v)]));
 	const effectsConfig = {
-		zoom: {enabled: true, zoomOutAmount: 1},
+		zoom: {enabled: true, zoomAmount: 1, zoomOutAmount: 1}, // zoomOutAmount: the old engine's target
 		pixelSort: {enabled: true, sortAmount: 0, threshold: 0.5},
 		chromatic: {enabled: true, amount: 0.2},
 		pixelGrid: {enabled: true, gridSize: [8, 8]},
@@ -88,7 +88,7 @@ test("defaults = the three links that were hardcoded in sketch.js, saved", () =>
 	assert.deepEqual(
 		plain(r.audioLinks.list().map((l) => [l.feature, l.target.effect, l.target.param])),
 		[
-			["energy", "zoom", "zoomOutAmount"],
+			["energy", "zoom", "zoomAmount"], // was zoomOutAmount before the zoom cleanup
 			["bass", "pixelSort", "sortAmount"],
 			["energy", "pixelSort", "threshold"],
 		],
@@ -115,8 +115,9 @@ test("same values as the old audioKnob.map() calls, frame by frame", () => {
 			r.ak.update();
 		}
 		fresh.audioLinks.update();
+		// the zoom link now drives zoomAmount (same role as the old zoomOutAmount)
+		near(fresh.effectsConfig.zoom.zoomAmount, old.effectsConfig.zoom.zoomOutAmount, 1e-9);
 		for (const [fx, p] of [
-			["zoom", "zoomOutAmount"],
 			["pixelSort", "sortAmount"],
 			["pixelSort", "threshold"],
 		]) {
@@ -230,4 +231,10 @@ test("panels E / S see the links through audioKnob.getMapping (live dot, take co
 	assert.ok(r.ak.getMapping("scene", "speed"));
 	r.sceneHost.currentId = "flux";
 	assert.equal(r.ak.getMapping("scene", "speed"), null);
+});
+
+test("links saved before the zoom cleanup follow the rename, and are re-saved", () => {
+	const r = rig({store: {vjAudioLinks: {version: 1, links: [{id: 4, feature: "bass", target: {type: "fx", effect: "zoom", param: "zoomOutAmount"}, outMin: 1, outMax: 3}]}}});
+	assert.equal(r.audioLinks.list()[0].target.param, "zoomAmount");
+	assert.equal(r.stored("vjAudioLinks").links[0].target.param, "zoomAmount");
 });

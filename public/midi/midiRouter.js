@@ -273,10 +273,19 @@
 		return [...out, ...notes];
 	}
 
+	// params renamed in the library catalog (zoom cleanup): old bindings follow
+	const RENAMED = {zoom: {zoomOutAmount: "zoomAmount", zoomInAmount: "zoomSwing", zoomSpeed: "timeMultiplier"}};
+	function renameTarget(b) {
+		const t = b.target;
+		const to = t.type === "fx" && RENAMED[String(t.effect).replace(/\d+$/, "")]?.[t.param];
+		return to ? {...b, target: {...t, param: to}} : b;
+	}
+
 	function load() {
 		const saved = readJson(STORAGE_KEY);
 		if (saved && Array.isArray(saved.bindings)) {
-			bindings = saved.bindings.filter((b) => b && b.target && Number.isFinite(b.num) && Number.isFinite(b.chan));
+			bindings = saved.bindings.filter((b) => b && b.target && Number.isFinite(b.num) && Number.isFinite(b.chan)).map(renameTarget);
+			if (bindings.some((b, i) => b !== saved.bindings[i])) save();
 			return;
 		}
 		const hadOld = ["vjS1Maps", "vjS1NoteMaps", "vjMidiLearns", "vjSceneNoteMidi", "vjPlasmaMidi"].some((k) => readJson(k) != null);

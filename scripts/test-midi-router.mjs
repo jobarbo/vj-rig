@@ -520,3 +520,11 @@ test("looks: Bank lock only freezes mappings; scenes optional; held keys rebase 
 	r.send(ON(63), PC(1), OFF(63));
 	assert.equal(r.effectsConfig.symmetry.enabled, true);
 });
+
+test("bindings saved before the zoom cleanup follow the rename", () => {
+	const r = rig({
+		store: {vjMidiRouter: {version: 1, bindings: [{chan: 2, kind: "cc", num: 20, target: {type: "fx", effect: "zoom", param: "zoomOutAmount"}, bank: "global", range: {outMin: 1, outMax: 5}}]}},
+	});
+	assert.equal(r.midiRouter.list()[0].target.param, "zoomAmount");
+	assert.equal(r.stored("vjMidiRouter").bindings[0].target.param, "zoomAmount");
+});

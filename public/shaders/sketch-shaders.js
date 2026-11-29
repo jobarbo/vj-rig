@@ -78,7 +78,9 @@ const VJ_SHADER_OVERRIDES = {
 	colorQuantize: {levels: 2.0, mix: 0.0},
 	pixelRing: {ringRadius: 1.05}, // ≈ covers 16:9 corners
 	dither: {levels: 2.0, colorMode: 0.0},
-	zoom: {zoomAmount: 0.0, animateZoom: 1.0, outOfBoundsMode: 2.0},
+	// static at 2.25 until the sound moves it (audioLinks: energy → zoomAmount); was
+	// {zoomAmount: 0, animateZoom: 1} before the zoom cleanup — same look
+	zoom: {zoomAmount: 2.25, animateZoom: 0.0, zoomSwing: 2.25, outOfBoundsMode: 2.0},
 	chromatic: {amount: 0.0015, timeMultiplier: 2.0},
 	crtDisplay: {cellSize: 3.0, gapOpacity: 0.2, rgbOpacity: 0.5, filterMode: 1.0},
 	glitchDisplacement: {timeMultiplier: 0.1, intensity: 100.6, lineDensity: 100.0},

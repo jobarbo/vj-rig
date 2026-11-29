@@ -29,7 +29,7 @@
 
 	/** The links that used to be hardcoded in sketch.js setupAudioReactive(). */
 	const DEFAULT_LINKS = [
-		{feature: "energy", target: {type: "fx", effect: "zoom", param: "zoomOutAmount"}, outMin: 1.0, outMax: 5.4, inMin: 0, inMax: 1, exponent: 1.4, stepFrom: 0.35, smooth: 0.92},
+		{feature: "energy", target: {type: "fx", effect: "zoom", param: "zoomAmount"}, outMin: 1.0, outMax: 5.4, inMin: 0, inMax: 1, exponent: 1.4, stepFrom: 0.35, smooth: 0.92},
 		{feature: "bass", target: {type: "fx", effect: "pixelSort", param: "sortAmount"}, outMin: 0, outMax: 28, inMin: 0, inMax: 1, exponent: 2.2, stepFrom: 0.65, smooth: 0},
 		// higher energy → lower threshold (more pixels sorted)
 		{feature: "energy", target: {type: "fx", effect: "pixelSort", param: "threshold"}, outMin: 0.55, outMax: 0.1, inMin: 0, inMax: 1, exponent: 1.2, stepFrom: 0.35, smooth: 0},
@@ -64,11 +64,19 @@
 		}
 	}
 
+	// zoom cleanup (library catalog): zoomOutAmount was the zoom the rig actually showed
+	const RENAMED = {zoom: {zoomOutAmount: "zoomAmount", zoomInAmount: "zoomSwing", zoomSpeed: "timeMultiplier"}};
+	function renamed(t) {
+		const root = t?.type === "fx" ? String(t.effect).replace(/\d+$/, "") : null;
+		const to = root && RENAMED[root]?.[t.param];
+		return to ? {...t, param: to} : t;
+	}
+
 	function normalize(l) {
 		return {
 			id: l.id || nextId++,
 			feature: FEATURES.includes(l.feature) ? l.feature : "energy",
-			target: l.target,
+			target: renamed(l.target),
 			outMin: Number(l.outMin ?? 0),
 			outMax: Number(l.outMax ?? 1),
 			inMin: clamp01(Number(l.inMin ?? 0)),
@@ -98,7 +106,7 @@
 		const list = Array.isArray(saved?.links) ? saved.links : DEFAULT_LINKS;
 		links = list.filter((l) => l?.target?.param).map(normalize);
 		nextId = Math.max(0, ...links.map((l) => l.id)) + 1;
-		if (!saved) save();
+		if (!saved || JSON.stringify(saved.links) !== JSON.stringify(links)) save(); // first run, or renamed targets
 	}
 
 	function targetKey(t) {
