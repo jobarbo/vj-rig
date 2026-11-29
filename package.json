@@ -7,7 +7,8 @@
 		"start": "node ./scripts/dev-server.js",
 		"osc:bridge": "node ./scripts/osc-bridge.js",
 		"osc:test": "node ./scripts/osc-test.js",
-		"td:export": "node ./touchdesigner/export.mjs"
+		"td:export": "node ./touchdesigner/export.mjs",
+		"test:midi": "node --test scripts/test-midi-router.mjs"
 	},
 	"dependencies": {
 		"dotenv": "^16.0.3",

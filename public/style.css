@@ -59,6 +59,8 @@ canvas.p5Canvas {
 	width: 100vw !important;
 	height: 100vh !important;
 	object-fit: contain;
+	/* Pinned to the left edge: the panels open on the right */
+	object-position: left center;
 	/* Default: sharp pixels when the buffer is smaller than the screen */
 	image-rendering: pixelated;
 	image-rendering: crisp-edges;
@@ -104,11 +106,12 @@ canvas.p5Canvas.is-smooth {
 }
 
 /* Scene param panel — reuses .shader-effects-panel__* classes from the
-   shader panel (see shaderEffectsPanel.js) but is a separate DOM tree on the
-   opposite side of the screen, since that panel hardcodes its own id. */
+   shader panel (see shaderEffectsPanel.js) but is a separate DOM tree, since
+   that panel hardcodes its own id. Top right like every panel: one open at a
+   time (togglePanel in sketch.js). */
 .scene-panel {
-	left: 12px;
-	right: auto;
+	left: auto;
+	right: 12px;
 }
 
 .scene-panel__toolbar {
@@ -281,12 +284,10 @@ canvas.p5Canvas.is-smooth {
 	background: transparent;
 }
 
-/* S-1 MIDI map panel */
+/* S-1 MIDI map panel (width: the shared .shader-effects-panel rule) */
 .midi-panel {
 	top: 12px;
 	right: 12px;
-	width: min(380px, calc(100vw - 24px));
-	max-width: 380px;
 	max-height: calc(100vh - 24px);
 	z-index: 9996;
 }
@@ -695,7 +696,8 @@ canvas.p5Canvas.is-smooth {
 }
 
 .midi-panel__mode {
-	min-width: 0;
+	flex: 0 0 auto;
+	width: auto;
 }
 
 .midi-panel__badge--mode {
@@ -728,6 +730,7 @@ canvas.p5Canvas.is-smooth {
 	width: 100vw;
 	height: 100vh;
 	object-fit: contain;
+	object-position: left center;
 	image-rendering: pixelated;
 	image-rendering: crisp-edges;
 }
@@ -799,9 +802,9 @@ canvas.p5Canvas.is-smooth {
 .debug-panel {
 	position: fixed;
 	top: 12px;
-	left: 12px;
+	right: 12px;
 	z-index: 9995;
-	width: 240px;
+	width: min(460px, calc(100vw - 24px));
 	padding: 10px 12px 12px;
 	box-sizing: border-box;
 	background: rgba(8, 10, 14, 0.82);
@@ -1087,7 +1090,8 @@ canvas.p5Canvas.is-smooth {
 	top: 12px;
 	right: 12px;
 	z-index: 9995;
-	width: min(320px, calc(100vw - 24px));
+	/* every panel (E, M, V, D) is this wide, top right, one open at a time */
+	width: min(460px, calc(100vw - 24px));
 	max-height: calc(100vh - 24px);
 	display: flex;
 	flex-direction: column;
@@ -1529,4 +1533,109 @@ canvas.p5Canvas.is-smooth {
 	margin: 0;
 	accent-color: #6ec8ff;
 	cursor: pointer;
+}
+
+/* Panel M ▸ Perform (banks per S-1 pattern, pickup, latch, presets, looks) */
+.midi-panel__perform {
+	flex-shrink: 0;
+	margin-bottom: 8px;
+}
+
+.midi-panel__perform-body {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	padding: 0 6px 6px;
+	font-size: 11px;
+	/* leave room for the knob list below: the section scrolls on its own */
+	max-height: 38vh;
+	overflow-y: auto;
+}
+
+/* Panel M buttons keep their label on one line (Find knob, Learn note, Perform…) */
+.midi-panel .midi-panel__btn {
+	flex: 0 0 auto;
+	width: auto;
+	white-space: nowrap;
+	padding: 2px 8px;
+}
+
+.midi-panel__perf-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.midi-panel__perf-title {
+	font-weight: bold;
+}
+
+.midi-panel__perf-toggle {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex: 1;
+	min-width: 0;
+	cursor: pointer;
+}
+
+.midi-panel__perf-status {
+	opacity: 0.65;
+	font-size: 10px;
+}
+
+.midi-panel__perf-presets {
+	gap: 4px;
+}
+
+.midi-panel__perf-preset {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+}
+
+.midi-panel__preset {
+	min-width: 28px;
+}
+
+.midi-panel__preset.is-stored {
+	border-color: rgba(74, 222, 128, 0.6);
+}
+
+.midi-panel__preset.is-last {
+	background: rgba(74, 222, 128, 0.18);
+}
+
+.midi-panel__chip-wrap {
+	display: inline-flex;
+	gap: 2px;
+}
+
+.midi-panel__chip {
+	padding: 1px 5px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	background: transparent;
+	color: #aaa;
+	font: inherit;
+	font-size: 9px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.midi-panel__chip.is-bound {
+	color: #93c5fd;
+	border-color: rgba(96, 165, 250, 0.55);
+}
+
+.midi-panel__chip.is-learning {
+	color: #fbbf24;
+	border-color: #fbbf24;
+}
+
+.midi-panel__chip--clear:hover {
+	color: #f87171;
+	border-color: rgba(248, 113, 113, 0.6);
 }

@@ -331,7 +331,7 @@ function toggleLoopCountdown() {
 	if (typeof shaderEffects === "undefined") return;
 	shaderEffects.toggleLoopCountdown();
 	if (typeof debugPanel !== "undefined" && shaderEffects.loopConfig?.showCountdown) {
-		debugPanel.show();
+		showPanel(debugPanel);
 	}
 }
 
@@ -440,6 +440,41 @@ async function draw() {
 	notifyFirstFrameReady();
 }
 
+// Overlay panels (D debug, E shaders, M MIDI, V scenes, C controls) all sit at
+// the top right, on top of each other: only one is open at a time.
+function overlayPanels() {
+	const list = [];
+	const add = (p) => p?.el && list.push({el: p.el, visible: () => !!p.visible, hide: () => p.hide()});
+	if (typeof debugPanel !== "undefined") add(debugPanel);
+	if (typeof shaderEffectsPanel !== "undefined") add(shaderEffectsPanel);
+	add(window.midiPanel);
+	add(window.scenePanel);
+	const controls = document.getElementById("controls");
+	if (controls) {
+		list.push({el: controls, visible: () => !controls.classList.contains("hide"), hide: () => controls.classList.add("hide")});
+	}
+	return list;
+}
+
+/** Close every overlay panel except the one whose element is `el`. */
+function closeOtherPanels(el) {
+	for (const p of overlayPanels()) if (p.el !== el && p.visible()) p.hide();
+}
+
+/** Toggle a panel; if it just opened, close the others. */
+function togglePanel(panel) {
+	if (!panel) return;
+	panel.toggle();
+	if (panel.visible) closeOtherPanels(panel.el);
+}
+
+/** Open a panel (no toggle) and close the others. */
+function showPanel(panel) {
+	if (!panel) return;
+	panel.show();
+	if (panel.visible) closeOtherPanels(panel.el);
+}
+
 function keyPressed() {
 	const tag = document.activeElement?.tagName;
 	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) {
@@ -447,11 +482,11 @@ function keyPressed() {
 	}
 
 	if (key === "D" || key === "d") {
-		if (typeof debugPanel !== "undefined") debugPanel.toggle();
+		if (typeof debugPanel !== "undefined") togglePanel(debugPanel);
 	}
 
 	if (key === "E" || key === "e") {
-		if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.toggle();
+		if (typeof shaderEffectsPanel !== "undefined") togglePanel(shaderEffectsPanel);
 	}
 
 	if (key === "L" || key === "l") {
@@ -459,7 +494,7 @@ function keyPressed() {
 	}
 
 	if (key === "M" || key === "m") {
-		window.midiPanel?.toggle();
+		togglePanel(window.midiPanel);
 	}
 
 	if (key === "G" || key === "g") {
@@ -472,11 +507,12 @@ function keyPressed() {
 	}
 
 	if (key === "C" || key === "c") {
-		document.getElementById("controls")?.classList.toggle("hide");
+		const controls = document.getElementById("controls");
+		if (controls && !controls.classList.toggle("hide")) closeOtherPanels(controls);
 	}
 
 	if (key === "V" || key === "v") {
-		window.scenePanel?.toggle();
+		togglePanel(window.scenePanel);
 	}
 
 	// Scene selection: digits only, buffered like a vim count. "1" then "2"

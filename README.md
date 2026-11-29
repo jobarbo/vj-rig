@@ -37,9 +37,20 @@ Use the S-1 as a linked performance controller: turning Filter / LFO / ENV knobs
 2. Set the S-1 MIDI channel to **3** (dashboard default).
 3. Click the canvas once to unlock audio + MIDI permissions.
 
-**Map panel (`M`)** — pick a shader param for each S-1 knob. Mappings persist in `localStorage` (`vjS1Maps`). **Reset defaults** restores the table below. **Clock overlay** toggles the OSC MIDI-clock HUD (formerly key M).
+All MIDI bindings live in one table, `public/midi/midiRouter.js` (same rules as the TouchDesigner rig), stored in `localStorage` `vjMidiRouter`. The old keys (`vjS1Maps`, `vjS1NoteMaps`, `vjMidiLearns`, `vjSceneNoteMidi`) were migrated once and are left as a backup. Tests: `npm run test:midi`.
 
-**Keyboard → effects** (same panel) — **Learn note**, then assign a shader effect. **Hold** (default): Note On enables, Note Off disables. **Latch**: each Note On flips enable; Note Off ignored. Uses `setEffectEnabled` (pipeline rebuild). Note maps persist in `vjS1NoteMaps` (MIDI channel 3). Knobs stay CC-only.
+**Map panel (`M`)** — pick a shader param for each S-1 knob, in the bank being edited (see Perform below). **Reset defaults** restores the factory panel-M maps (global bank). **Clock overlay** toggles the OSC MIDI-clock HUD (formerly key M).
+
+**Keyboard → effects** (same panel) — **Learn note**, then assign a shader effect. **Hold** (default): the effect is on while the key is down, then goes back to how it was. **Latch**: each Note On flips it; Note Off ignored.
+
+**Perform** (top of panel M; every control has a **MIDI** chip to learn it on an S-1 key or knob):
+
+- **Banks per S-1 pattern** — the S-1 sends a Program Change on ch 16 when its pattern changes. **Learn / edit** = *current S-1 pattern* (default) or *global*: switch the S-1 to pattern 2, learn, and those bindings only work on pattern 2 (same knob, different effect per pattern). Per knob/key the pattern's bindings win; global ones apply when the pattern has none. Until the S-1 has sent a pattern change, learns go to global. **Bank lock** freezes the bank; **Unmap all (pattern N)** clears one pattern.
+- **Knob pickup** (on by default) — after a pattern change, a preset or a mouse edit, a knob only takes over once it crosses the param's current value. The panel says which way to turn.
+- **Latch** — keys flip instead of hold (learn the S-1 HOLD button to it). Save / Latch themselves stay momentary.
+- **↑ / ↓** — move the last effect you drove from the S-1 one place in the pass order (disabled effects included); only an enabled effect moves.
+- **Presets 1–7** — hold **Save** + a preset to store the look (pass order + effects on + scene), preset alone to recall it. Param values are not stored: the knobs stay in charge.
+- **Looks per S-1 pattern** — **Save look** stores the look in the current pattern (or hold Save while changing pattern). Changing pattern recalls it (**Looks follow S-1 pattern**); **Looks include the scene** off = effects only. Stored in `vjPerform`.
 
 **Default CC map** (MIDI channel 3):
 
@@ -54,7 +65,7 @@ Use the S-1 as a linked performance controller: turning Filter / LFO / ENV knobs
 | 30 | Env Sustain | `symmetry.translationSpeedX/Y` |
 | 72 | Env Release | `symmetry.timeMultiplier` |
 
-**Learn** — press **learn** next to a param in panel **E** or **V**, then turn any CC. That binding overrides the S-1 map for that CC and is stored in `localStorage` (`vjMidiLearns`).
+**Learn** — press **learn** next to a param in panel **E** (next knob) or the **MIDI** chip in panel **V** (next knob or key). It goes to the bank being edited; a knob learned in panel E replaces that knob's panel-M map in that bank. Scene bindings only fire while their scene is on screen.
 
 **USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **D** should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
 

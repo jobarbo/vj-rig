@@ -21,17 +21,220 @@
 			this._ensureDom();
 			this.rebuild();
 			if (window.s1Midi?.onChange) {
-				this._unsub = window.s1Midi.onChange(() => this._onActivity());
+				this._unsub = window.s1Midi.onChange(() => {
+					this._onActivity();
+					this._schedulePerform();
+				});
 			}
+			window.vjPerform?.onChange(() => {
+				// the knob / key rows show the bank being edited: rebuild when it changes
+				const key = this._bankKey();
+				if (key !== this._lastBankKey && this.visible) {
+					this._lastBankKey = key;
+					this.rebuild();
+				}
+				this._schedulePerform();
+			});
+			this._lastBankKey = this._bankKey();
 			return this;
+		}
+
+		_bankKey() {
+			return window.midiRouter ? window.midiRouter.learnBank() : "";
+		}
+
+		_schedulePerform() {
+			if (!this.visible || this._performQueued) return;
+			this._performQueued = true;
+			requestAnimationFrame(() => {
+				this._performQueued = false;
+				this._renderPerform();
+			});
+		}
+
+		/** MIDI chip for a rig control: learn / re-learn, × unbinds (Learn bank, else global). */
+		_rigChip(param) {
+			const R = window.midiRouter;
+			const wrap = document.createElement("span");
+			wrap.className = "midi-panel__chip-wrap";
+			const chip = document.createElement("button");
+			chip.type = "button";
+			chip.className = "midi-panel__chip";
+			const mine = R.list((b) => b.target.type === "rig" && b.target.param === param);
+			const b = mine.find((x) => R.bankOf(x) === R.learnBank()) || mine.find((x) => R.bankOf(x) === "global");
+			const learning = R.learning?.target?.type === "rig" && R.learning.target.param === param;
+			if (learning) {
+				chip.textContent = "…";
+				chip.classList.add("is-learning");
+				chip.title = "Press an S-1 key or turn a knob (click to cancel)";
+			} else if (b) {
+				const name = b.kind === "cc" ? `CC${b.num}` : R.noteLabel(b.num).split(" ")[0];
+				chip.textContent = R.bankOf(b) === "global" ? name : `${name} · p${R.bankOf(b)}`;
+				chip.classList.add("is-bound");
+				chip.title = "Click to re-learn";
+			} else {
+				chip.textContent = "MIDI";
+				chip.title = "Click, then press an S-1 key or turn a knob";
+			}
+			chip.addEventListener("click", (e) => {
+				e.stopPropagation();
+				if (learning) R.cancelLearn();
+				else R.startLearn({type: "rig", param}, {kinds: ["cc", "note"]});
+			});
+			wrap.appendChild(chip);
+			if (b && !learning) {
+				const x = document.createElement("button");
+				x.type = "button";
+				x.className = "midi-panel__chip midi-panel__chip--clear";
+				x.textContent = "×";
+				x.title = "Remove this MIDI binding";
+				x.addEventListener("click", (e) => {
+					e.stopPropagation();
+					R.remove((y) => y === b);
+				});
+				wrap.appendChild(x);
+			}
+			return wrap;
+		}
+
+		_renderPerform() {
+			const P = window.vjPerform;
+			const R = window.midiRouter;
+			const el = this.performEl;
+			if (!el || !P || !R) return;
+			if (el.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return; // don't close an open menu
+			const st = P.state;
+			const fx = typeof shaderEffects !== "undefined" ? shaderEffects.effectsConfig : null;
+			// the router notifies on every MIDI message: redraw only when something shown changed
+			const sig = JSON.stringify([
+				st,
+				P.status,
+				Object.keys(P.presets),
+				Object.keys(P.looks),
+				R.list().map((b) => [R.bankOf(b), b.target.type === "rig" ? b.target.param : "", b.kind, b.num]),
+				R.learning?.target?.param || "",
+				st.lastTouched && !!fx?.[st.lastTouched]?.enabled,
+			]);
+			if (sig === this._performSig && el.childElementCount) return;
+			this._performSig = sig;
+			const label = (param) => P.CONTROLS.find((c) => c.param === param)?.label || param;
+			el.innerHTML = "";
+			const row = (cls = "") => {
+				const r = document.createElement("div");
+				r.className = `midi-panel__perf-row ${cls}`;
+				el.appendChild(r);
+				return r;
+			};
+			const text = (parent, t, cls = "") => {
+				const s = document.createElement("span");
+				s.className = cls;
+				s.textContent = t;
+				parent.appendChild(s);
+				return s;
+			};
+			const button = (parent, t, onClick, cls = "") => {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = `shader-effects-panel__apply midi-panel__btn ${cls}`;
+				btn.textContent = t;
+				btn.addEventListener("click", (e) => {
+					e.stopPropagation();
+					onClick();
+				});
+				parent.appendChild(btn);
+				return btn;
+			};
+			const toggle = (parent, param) => {
+				const lab = document.createElement("label");
+				lab.className = "midi-panel__perf-toggle";
+				const cb = document.createElement("input");
+				cb.type = "checkbox";
+				cb.checked = !!st[param];
+				cb.addEventListener("change", () => P.set(param, cb.checked));
+				cb.addEventListener("keydown", (e) => e.stopPropagation());
+				lab.append(cb, document.createTextNode(label(param)));
+				parent.append(lab, this._rigChip(param));
+			};
+
+			// bank
+			const bank = String(st.pattern);
+			const all = R.list();
+			const inBank = all.filter((b) => R.bankOf(b) === bank).length;
+			const globals = all.filter((b) => R.bankOf(b) === "global").length;
+			const r1 = row();
+			text(
+				r1,
+				`Active bank: pattern ${bank}${st.patternKnown ? "" : " (no S-1 pattern change yet)"}${st.bankLock ? " · LOCKED" : ""} · ${inBank} mapping${inBank === 1 ? "" : "s"} (+${globals} global)`,
+				"midi-panel__perf-title",
+			);
+			const r2 = row();
+			text(r2, "Learn / edit:");
+			const sel = document.createElement("select");
+			sel.className = "midi-panel__select";
+			for (const [v, t] of [
+				["pattern", st.patternKnown ? `current S-1 pattern (${bank})` : "current S-1 pattern (none yet: global)"],
+				["global", "global (all patterns)"],
+			]) {
+				const o = document.createElement("option");
+				o.value = v;
+				o.textContent = t;
+				sel.appendChild(o);
+			}
+			sel.value = st.learnBank;
+			sel.addEventListener("change", () => P.set("learnBank", sel.value));
+			sel.addEventListener("keydown", (e) => e.stopPropagation());
+			r2.appendChild(sel);
+			button(row(), `Unmap all (pattern ${bank})`, () => {
+				if (confirm(`Remove every mapping of pattern ${bank}? (global ones stay)`)) P.unmapCurrentPattern();
+			});
+			toggle(row(), "bankLock");
+			toggle(row(), "pickup");
+			if (P.status.pickup) text(row(), `Pickup: ${P.status.pickup}`, "midi-panel__perf-status");
+
+			// playing
+			toggle(row(), "latch");
+			const r3 = row();
+			button(r3, "↑", () => P.moveSelected(-1)).title = label("moveUp");
+			r3.appendChild(this._rigChip("moveUp"));
+			button(r3, "↓", () => P.moveSelected(1)).title = label("moveDown");
+			r3.appendChild(this._rigChip("moveDown"));
+			const on = st.lastTouched && fx?.[st.lastTouched]?.enabled;
+			text(r3, st.lastTouched ? `selected: ${st.lastTouched}${on ? "" : " (off: won't move)"}` : "selected: — (touch an effect from the S-1)", "midi-panel__perf-status");
+
+			// presets
+			toggle(row(), "presetSave");
+			const r4 = row("midi-panel__perf-presets");
+			for (let i = 1; i <= P.N_PRESETS; i++) {
+				const cell = document.createElement("span");
+				cell.className = "midi-panel__perf-preset";
+				const btn = button(cell, String(i), () => P.preset(i), "midi-panel__preset");
+				btn.classList.toggle("is-stored", !!P.presets[i]);
+				btn.classList.toggle("is-last", st.presetLast === i);
+				btn.title = P.presets[i] ? `Preset ${i}: recall (Save held: overwrite)` : `Preset ${i}: empty (hold Save to store)`;
+				cell.appendChild(this._rigChip(`preset${i}`));
+				r4.appendChild(cell);
+			}
+
+			// looks
+			toggle(row(), "lookFollow");
+			toggle(row(), "lookScenes");
+			const r5 = row();
+			button(r5, "Save look", () => P.lookSave()).title = label("lookSave");
+			r5.appendChild(this._rigChip("lookSave"));
+			button(r5, "Clear look", () => P.lookClear()).title = label("lookClear");
+			r5.appendChild(this._rigChip("lookClear"));
+			const stored = Object.keys(P.looks)
+				.map(Number)
+				.sort((a, b) => a - b);
+			text(row(), `${P.status.look ? P.status.look + " · " : ""}looks: ${stored.join(", ") || "none"}`, "midi-panel__perf-status");
 		}
 
 		toggle() {
 			this.visible = !this.visible;
 			this._applyVisibility();
 			if (this.visible) {
+				// no auto-focus on the filter: it would swallow the panel shortcut keys (E, V, D…)
 				this.rebuild();
-				this.filterInput?.focus();
 			}
 		}
 
@@ -77,6 +280,11 @@
 					</div>
 				</div>
 
+				<details class="midi-panel__section midi-panel__perform" data-ref="perform-wrap" open>
+					<summary class="midi-panel__section-title">Perform · banks · looks</summary>
+					<div class="midi-panel__perform-body" data-ref="perform"></div>
+				</details>
+
 				<div class="midi-panel__toolbar">
 					<input type="search" class="midi-panel__search" data-ref="filter" placeholder="Filter knobs or targets…" autocomplete="off" spellcheck="false" />
 					<button type="button" class="shader-effects-panel__apply midi-panel__btn" data-ref="find" title="Next S-1 CC you turn scrolls to that row">Find knob</button>
@@ -95,7 +303,7 @@
 						<span class="midi-panel__notes-title">Keyboard → effects</span>
 						<button type="button" class="shader-effects-panel__apply midi-panel__btn" data-ref="learn-note" title="Next S-1 key creates a binding">Learn note</button>
 					</div>
-					<p class="midi-panel__notes-hint">Hold (default): key down ON / key up OFF. Latch: each press toggles.</p>
+					<p class="midi-panel__notes-hint">Hold (default): on while the key is down, then back as it was. Latch: each press toggles.</p>
 					<div class="midi-panel__notes-list" data-ref="notes"></div>
 				</div>
 
@@ -115,6 +323,7 @@
 			this.filterInput = panel.querySelector('[data-ref="filter"]');
 			this.findBtn = panel.querySelector('[data-ref="find"]');
 			this.learnNoteBtn = panel.querySelector('[data-ref="learn-note"]');
+			this.performEl = panel.querySelector('[data-ref="perform"]');
 
 			this.filterInput.addEventListener("input", () => {
 				this._filter = this.filterInput.value.trim().toLowerCase();
@@ -203,10 +412,10 @@
 			}
 			const st = s1.mappingStatus?.() || {mapped: 0, custom: 0, total: 0};
 			if (this.countsEl) {
+				const bank = window.midiRouter?.learnBank();
+				const editing = bank ? ` · editing ${bank === "global" ? "global" : "pattern " + bank}` : "";
 				this.countsEl.textContent =
-					st.custom > 0
-						? `${st.mapped}/${st.total} mapped · ${st.custom} custom`
-						: `${st.mapped}/${st.total} mapped`;
+					(st.custom > 0 ? `${st.mapped}/${st.total} mapped · ${st.custom} custom` : `${st.mapped}/${st.total} mapped`) + editing;
 			}
 		}
 
@@ -215,6 +424,7 @@
 			this._rows.clear();
 			this.listEl.innerHTML = "";
 			this._refreshStatus();
+			this._renderPerform();
 
 			const s1 = window.s1Midi;
 			if (!s1) {
