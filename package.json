@@ -4,9 +4,13 @@
 	"description": "Venue-agnostic live VJ visuals — mic, MIDI Grid, shader pipeline, TouchDesigner OSC clock",
 	"private": true,
 	"scripts": {
-		"start": "npx --yes serve public -p 3301",
+		"start": "node ./scripts/dev-server.js",
 		"osc:bridge": "node ./scripts/osc-bridge.js",
-		"osc:test": "node ./scripts/osc-test.js"
+		"osc:test": "node ./scripts/osc-test.js",
+		"td:export": "node ./touchdesigner/export.mjs",
+		"test:midi": "node --test scripts/test-midi-router.mjs",
+		"test:audio": "node --test scripts/test-audio-links.mjs",
+		"test": "node --test scripts/test-midi-router.mjs scripts/test-audio-links.mjs"
 	},
 	"dependencies": {
 		"dotenv": "^16.0.3",

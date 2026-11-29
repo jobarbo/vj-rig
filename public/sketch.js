@@ -3,14 +3,16 @@
 // SECTIONS (search by number or name)
 //   1. Configuration      — tunable constants and runtime config
 //   2. State              — module-level variables
-//   3. Color utilities    — palette conversion helpers
-//   4. Canvas & layout    — sizing, pixel density, canvas creation
-//   5. Particles          — mover initialization
-//   6. Audio & MIDI       — reactive shader uniforms and knob smoothing
-//   7. UI controls        — FPS toggle and mobile controls
-//   8. Rendering          — per-frame artwork and display output
-//   9. p5 lifecycle       — preload, setup, draw, keyPressed
+//   3. Canvas & layout    — sizing, pixel density, canvas creation
+//   4. Scenes             — the swappable visual content (see public/scene/)
+//   5. Audio & MIDI       — reactive shader uniforms and knob smoothing
+//   6. UI controls        — FPS toggle and mobile controls
+//   7. Rendering          — per-frame compositing and display output
+//   8. p5 lifecycle       — setup, draw, keyPressed
 //
+// This file is the HOST. It owns the canvases, the shader FX pipeline, audio,
+// MIDI and the panels. It draws no content of its own: everything visible
+// comes from the active scene, which the compositor blits into mainCanvas.
 
 // ============================================================================
 // 1. CONFIGURATION
@@ -18,29 +20,40 @@
 
 const CANVAS_CONFIG = {
 	BASE_WIDTH: 1000,
+	// Long : short edge (e.g. 1.77). Combined with ORIENTATION → 1.77:1 or 1:1.77
 	ARTWORK_RATIO: 1.0,
+	ORIENTATION: "horizontal", // "horizontal" | "vertical"
 	ARTWORK_PADDING: 0.1,
 	WRAP_PADDING_FACTOR: 0.05,
 	SCALE_FACTOR_X: 1.0,
 	SCALE_FACTOR_Y: 1.0,
-	FORCE_SIZE: true,
-	FIXED_WIDTH: 240,
-	FIXED_HEIGHT: 240,
+	FORCE_SIZE: false,
+	FIXED_WIDTH: 966,
+	FIXED_HEIGHT: 96,
+	// Shader output framing (final pass only).
+	// fitCanvas: true = no crop (full texture). false = object-fit cover with width:height.
+	// matchArtwork: true = derive width/height from ARTWORK_RATIO + ORIENTATION (or FIXED_*).
+	SHADER_RENDER: {fitCanvas: false, matchArtwork: true, width: 1, height: 1},
+	// Master shader animation speed — 1.0 = default, 0.5 = half, 2.0 = double
+	SHADER_ANIMATION_SPEED: 1.0,
 };
 
 // localStorage: keep shader effects panel edits (effect params + output framing) across refresh
 const PERSIST_SHADER_PANEL = true;
 
+// How long to wait after a digit key before resolving the buffered scene number.
+const SCENE_KEY_TIMEOUT_MS = 500;
+
 const DEBUG_CONFIG = {
-	DEFAULT_PIXEL_DENSITY_DESKTOP: 5,
+	DEFAULT_PIXEL_DENSITY_DESKTOP: 1,
 	DEFAULT_PIXEL_DENSITY_MOBILE: 1,
-	HELP_TEXT: "Controls: D debug · E shaders · L loop · C controls · G symmetry debug · M MIDI clock",
+	HELP_TEXT: "Keys: H help · E effects · S scenes · M MIDI · A audio · L loop · G guides · C controls · Esc close · digits = scene",
 };
 
 const MIDI_CLOCK_CONFIG = {
 	ENABLED: true,
 	WS_URL: "ws://localhost:3302",
-	SHOW_OVERLAY: true,
+	SHOW_OVERLAY: false,
 };
 
 const config = {
@@ -59,9 +72,9 @@ let executionTimer = new ExecutionTimer();
 let sketchFrame = 0;
 let hasDisplayedFirstFrame = false;
 
-// Particles
-let movers = [];
-let baseHSLPalette = [];
+// Scene key selection (see keyPressed)
+let sceneKeyBuffer = "";
+let sceneKeyTimer = null;
 
 // Canvas
 let mainCanvas = null;
@@ -69,45 +82,15 @@ let shaderCanvas = null;
 let pixel_density = 1;
 
 // Layout (derived from canvas dimensions at setup)
-let ARTWORK_RATIO = 1.6;
+let ARTWORK_RATIO = 1.0;
 let DIM = 0;
 let MULTIPLIER = 1;
 
-// ============================================================================
-// 3. COLOR UTILITIES
-// ============================================================================
-
-function hexToHsl(hex) {
-	const r = parseInt(hex.slice(1, 3), 16) / 255;
-	const g = parseInt(hex.slice(3, 5), 16) / 255;
-	const b = parseInt(hex.slice(5, 7), 16) / 255;
-	const max = Math.max(r, g, b),
-		min = Math.min(r, g, b);
-	let h,
-		s,
-		l = (max + min) / 2;
-	if (max === min) {
-		h = s = 0;
-	} else {
-		const d = max - min;
-		s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-		switch (max) {
-			case r:
-				h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-				break;
-			case g:
-				h = ((b - r) / d + 2) / 6;
-				break;
-			case b:
-				h = ((r - g) / d + 4) / 6;
-				break;
-		}
-	}
-	return {h: h * 360, s: s * 100, l: l * 100};
-}
+// Independent rAF for panels / audio / MIDI so they stay live if draw() stops
+let panelLoopId = null;
 
 // ============================================================================
-// 4. CANVAS & LAYOUT
+// 3. CANVAS & LAYOUT
 // ============================================================================
 
 function getPixelDensity() {
@@ -122,21 +105,76 @@ function getCanvasDimensions() {
 		};
 	}
 
-	const ratio = CANVAS_CONFIG.ARTWORK_RATIO;
 	const viewportDim = min(windowWidth, windowHeight);
+	const layout = {
+		orientation: CANVAS_CONFIG.ORIENTATION === "vertical" ? "vertical" : "horizontal",
+		ratio: Math.max(Number(CANVAS_CONFIG.ARTWORK_RATIO) || 1, 0.01),
+		baseSize: CANVAS_CONFIG.BASE_WIDTH,
+	};
+
+	if (typeof computeArtworkLayout === "function") {
+		const sized = computeArtworkLayout(viewportDim, layout);
+		return {width: sized.width, height: sized.height};
+	}
+
+	// Fallback if artworkLayout.js is missing: ratio = long:short
+	const r = layout.ratio;
+	if (layout.orientation === "vertical") {
+		return {width: viewportDim / r, height: viewportDim};
+	}
+	return {width: viewportDim, height: viewportDim / r};
+}
+
+/**
+ * Resolve shader output framing from CANVAS_CONFIG.SHADER_RENDER.
+ * With matchArtwork, width/height follow ARTWORK_RATIO + ORIENTATION (or FIXED_*).
+ */
+function resolveShaderRender() {
+	const cfg = CANVAS_CONFIG.SHADER_RENDER || {};
+	const fitCanvas = Boolean(cfg.fitCanvas);
+
+	if (fitCanvas) {
+		return {fitCanvas: true, width: cfg.width ?? 1, height: cfg.height ?? 1};
+	}
+
+	if (cfg.matchArtwork !== false) {
+		if (CANVAS_CONFIG.FORCE_SIZE) {
+			return {
+				fitCanvas: false,
+				width: CANVAS_CONFIG.FIXED_WIDTH,
+				height: CANVAS_CONFIG.FIXED_HEIGHT,
+			};
+		}
+		const r = Math.max(Number(CANVAS_CONFIG.ARTWORK_RATIO) || 1, 0.01);
+		if (CANVAS_CONFIG.ORIENTATION === "vertical") {
+			return {fitCanvas: false, width: 1, height: r};
+		}
+		return {fitCanvas: false, width: r, height: 1};
+	}
+
 	return {
-		width: viewportDim / ratio,
-		height: viewportDim,
+		fitCanvas: false,
+		width: cfg.width ?? 1,
+		height: cfg.height ?? 1,
 	};
 }
 
+// Called at setup and again from shaderEffects.resize() after the output size
+// changes — it is the rig's only resize seam (there is no windowResized()).
 function updateLayoutMetrics(canvasW, canvasH) {
 	ARTWORK_RATIO = canvasW / canvasH;
 	const baseHeight = CANVAS_CONFIG.BASE_WIDTH * ARTWORK_RATIO;
 	const defaultSize = min(CANVAS_CONFIG.BASE_WIDTH, baseHeight);
 	DIM = min(canvasW, canvasH);
 	MULTIPLIER = DIM / defaultSize;
-	console.log(MULTIPLIER);
+
+	// shaderEffects.resize() calls mainCanvas.resizeCanvas(), which wipes the
+	// CTM, imageSmoothingEnabled and colorMode set at setup. Re-apply them.
+	// (Before scenes this silently reverted mainCanvas to RGB + smoothing +
+	// identity transform on every panel resize.)
+	if (mainCanvas) configureArtworkCanvas();
+
+	window.sceneHost?.resize(canvasW, canvasH);
 }
 
 function createArtworkCanvas(canvasW, canvasH) {
@@ -155,18 +193,19 @@ function initDisplayCanvas(canvasW, canvasH) {
 		const displayCanvas = createCanvas(canvasW, canvasH, WEBGL);
 		displayCanvas.pixelDensity(pixel_density);
 
-		let restoredPanel = null;
+		// Restore panel edits from localStorage before setup (wins over CANVAS_CONFIG output)
+		let restoredPanel = false;
 		if (PERSIST_SHADER_PANEL && typeof shaderEffects.loadPersistedPanelConfig === "function") {
-			restoredPanel = shaderEffects.loadPersistedPanelConfig();
+			restoredPanel = !!shaderEffects.loadPersistedPanelConfig();
 			if (restoredPanel) console.log("[sketch] restored shader panel config from localStorage");
 		}
-
-		// Render ratio is configured in shaderManager (constructor or setRenderRatio).
-		// To override from the sketch, set CANVAS_CONFIG.SHADER_RENDER before setup runs.
-		// Skipped when a persisted panel config already restored its own render ratio.
-		if (!restoredPanel && CANVAS_CONFIG.SHADER_RENDER) {
-			shaderManager.setRenderRatio(CANVAS_CONFIG.SHADER_RENDER);
+		if (!restoredPanel) {
+			shaderEffects.setRenderRatio(resolveShaderRender());
+			if (typeof shaderEffects.setAnimationSpeed === "function") {
+				shaderEffects.setAnimationSpeed(CANVAS_CONFIG.SHADER_ANIMATION_SPEED);
+			}
 		}
+
 		shaderEffects.setup(width, height, mainCanvas, displayCanvas, pixel_density);
 		console.log("Shader effects initialized successfully");
 		return displayCanvas;
@@ -179,7 +218,13 @@ function initDisplayCanvas(canvasW, canvasH) {
 	}
 }
 
+// Idempotent: safe to call again after any resize. The explicit setTransform is
+// what makes it so — without it the translate/scale below would compound, and
+// the compositor's drawImage would drift a little further off every resize.
 function configureArtworkCanvas() {
+	const density = typeof mainCanvas.pixelDensity === "function" ? mainCanvas.pixelDensity() : 1;
+	mainCanvas.drawingContext.setTransform(density, 0, 0, density, 0, 0);
+
 	mainCanvas.colorMode(HSB, 360, 100, 100, 100);
 	colorMode(HSB, 360, 100, 100, 100);
 	mainCanvas.drawingContext.imageSmoothingEnabled = false;
@@ -200,53 +245,63 @@ function logStartupInfo() {
 }
 
 // ============================================================================
-// 5. PARTICLES
+// 4. SCENES
 // ============================================================================
 
-function initializeParticles() {
-	movers = [];
-
-	const hexPalette = getPalette("hex_palette");
-	baseHSLPalette = hexPalette.map(hexToHsl);
-
-	const cx = mainCanvas.width / 2;
-	const cy = mainCanvas.height / 2;
-	const rectSize = min(mainCanvas.width, mainCanvas.height) * 0.425;
-
-	movers.push(new Mover(cx, cy, rectSize, baseHSLPalette));
+// The scene system is native ES modules (see public/scene/). The rig stays
+// classic-script global scope, so it reaches the modules through one dynamic
+// import here rather than through <script type="module"> tags — that keeps the
+// whole FX stack from having to become ESM.
+async function initScenes(canvasW, canvasH) {
+	try {
+		const {bootScenes} = await import("./scene/boot.js");
+		await bootScenes({width: canvasW, height: canvasH, pixelDensity: pixel_density});
+	} catch (error) {
+		// A broken scene system must not stop the rig from booting.
+		console.warn("[sketch] scene system failed to boot:", error);
+	}
 }
 
 // ============================================================================
-// 6. AUDIO & MIDI
+// 5. AUDIO & MIDI
 // ============================================================================
 
 function setupAudioReactive() {
 	if (typeof audioKnob === "undefined") return;
 
-	audioKnob
-		.setSource("microphone") // or 'chime'
-		.map("energy", "zoom", "zoomOutAmount", 1.2, 5.4, 0, 1, 2, 0.85)
-		//.map("energy", "pixelSort", "threshold", 0, 1, 0, 1, 10, 0.75)
-		.map("energy", "pixelSort", "sortAmount", 0, 120, 0, 1, 1, 0.75) /* s */
-		.map("energy", "pixelSort", "threshold", 0, 1, 0, 1, 1, 0.75); /* s */
+	audioKnob.setSource("s1"); // Roland S-1 USB audio; falls back to default mic if not found
+	// Sound → param links are editable live (♪ next to a param in E / S, list in A)
+	// and stored in localStorage: see public/audio/audioLinks.js. The three that
+	// used to be hardcoded here are its defaults.
+	window.audioLinks?.hookAudioKnob();
 
 	if (typeof debugPanel !== "undefined") {
 		debugPanel.init({
 			audio: typeof audioAnalyzer !== "undefined" ? audioAnalyzer : null,
 			shaders: typeof shaderEffects !== "undefined" ? shaderEffects : null,
 		});
+		// key A here (the shared library labels it "Debug · D")
+		const title = debugPanel.el?.querySelector(".debug-panel__title");
+		const hint = debugPanel.el?.querySelector(".debug-panel__hint");
+		if (title) title.textContent = "Audio";
+		if (hint) hint.textContent = "A";
+		window.audioLinksPanel?.mountAudioPanel(debugPanel.el);
 	}
 
 	if (typeof shaderEffectsPanel !== "undefined" && typeof shaderEffects !== "undefined") {
 		shaderEffectsPanel.init(shaderEffects);
+		window.audioLinksPanel?.hookEffectsPanel(shaderEffectsPanel);
 	}
 }
 
 function setupMidiKnobs() {
 	if (typeof shaderEffects === "undefined") return;
 
-	const initAngle = shaderEffects.effectsConfig.symmetry.rotationStartingAngle;
-	addKnobSmooth(32, "symmetry", "rotationStartingAngle", initAngle, 0.08);
+	// S-1 CC13 (LFO Pitch) → rotation angle, smoothed (see public/midi/s1Midi.js presets)
+	// The restored panel stack may not contain symmetry (effects can be removed).
+	const symmetry = shaderEffects.effectsConfig.symmetry;
+	if (!symmetry) return;
+	addKnobSmooth(13, "symmetry", "rotationStartingAngle", symmetry.rotationStartingAngle, 0.08);
 }
 
 function setupMidiClockOsc() {
@@ -255,31 +310,39 @@ function setupMidiClockOsc() {
 	midiClockOsc.setOverlayVisible(MIDI_CLOCK_CONFIG.SHOW_OVERLAY);
 }
 
+// Panels / audio / MIDI run on their own rAF so they stay live independently of
+// the artwork draw loop (which can stop on completion via noLoop()).
+function startPanelLoop() {
+	if (panelLoopId !== null) return;
+	const tick = () => {
+		if (typeof audioKnob !== "undefined") audioKnob.update(); // analysis + beat pulse
+		window.audioLinks?.update(); // sound → params
+		if (typeof debugPanel !== "undefined") debugPanel.update();
+		if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.update();
+		window.scenePanel?.update();
+		window.midiPanel?.update();
+		updateKnobSmoothing();
+		if (typeof midiClockOsc !== "undefined") midiClockOsc.update();
+		panelLoopId = requestAnimationFrame(tick);
+	};
+	panelLoopId = requestAnimationFrame(tick);
+}
+
 // ============================================================================
-// 7. UI CONTROLS
+// 6. UI CONTROLS
 // ============================================================================
 
 function toggleLoopCountdown() {
 	if (typeof shaderEffects === "undefined") return;
 	shaderEffects.toggleLoopCountdown();
 	if (typeof debugPanel !== "undefined" && shaderEffects.loopConfig?.showCountdown) {
-		debugPanel.show();
+		showPanel(debugPanel);
 	}
 }
 
 // ============================================================================
-// 8. RENDERING
+// 7. RENDERING
 // ============================================================================
-
-function updateParticles(maxFrames) {
-	if (maxFrames != null && sketchFrame >= maxFrames) return;
-
-	for (let i = 0; i < movers.length; i++) {
-		movers[i].show(mainCanvas);
-		movers[i].move(sketchFrame, maxFrames);
-	}
-	sketchFrame++;
-}
 
 function onAnimationComplete(maxFrames) {
 	if (maxFrames == null || sketchFrame < maxFrames) return;
@@ -319,7 +382,7 @@ function notifyFirstFrameReady() {
 }
 
 // ============================================================================
-// 9. P5 LIFECYCLE
+// 8. P5 LIFECYCLE
 // ============================================================================
 
 // p5.js 2.x removed preload() — load assets with async/await in setup instead.
@@ -343,10 +406,13 @@ async function setup() {
 	randomSeed(fxrand() * 10000);
 	noiseSeed(fxrand() * 10000);
 
-	initializeParticles();
 	setupAudioReactive();
 	setupMidiKnobs();
 	setupMidiClockOsc();
+
+	await initScenes(canvasW, canvasH);
+
+	startPanelLoop();
 
 	if (typeof createDownloadButton === "function") {
 		createDownloadButton();
@@ -354,16 +420,24 @@ async function setup() {
 	logStartupInfo();
 }
 
-function draw() {
-	mainCanvas.background(190, 100, 0, 100);
-	if (typeof audioKnob !== "undefined") audioKnob.update();
-	if (typeof debugPanel !== "undefined") debugPanel.update();
-	if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.update();
-	updateKnobSmoothing();
-	if (typeof midiClockOsc !== "undefined") midiClockOsc.update();
+// async because the active scene is rendered with its own p5 instance, and
+// p5.redraw() is async — the pixels are not on the scene canvas when it
+// returns. p5 2.x awaits the global draw(), so frames cannot overlap.
+//
+// Nothing awaited here may reject: p5 schedules the next requestAnimationFrame
+// AFTER awaiting draw(), so one unhandled rejection would freeze the rig for
+// good. sceneHost.update() is a total function by contract.
+//
+// Panel / audio / MIDI updates live in startPanelLoop(), not here.
+async function draw() {
+	mainCanvas.background(330, 100, 0, 100);
 
 	const maxFrames = config.animation.maxFrames;
-	updateParticles(maxFrames);
+	if (maxFrames == null || sketchFrame < maxFrames) {
+		await window.sceneHost?.update();
+		window.sceneHost?.render(mainCanvas);
+		sketchFrame++;
+	}
 	onAnimationComplete(maxFrames);
 
 	const isSketchComplete = maxFrames != null && sketchFrame >= maxFrames;
@@ -371,38 +445,137 @@ function draw() {
 	notifyFirstFrameReady();
 }
 
-function keyPressed() {
+// Overlay panels (A audio, E effects, M MIDI, S scenes, H help, C controls) all
+// sit at the top right, on top of each other: only one is open at a time.
+function overlayPanels() {
+	const list = [];
+	const add = (p) => p?.el && list.push({el: p.el, visible: () => !!p.visible, hide: () => p.hide()});
+	if (typeof debugPanel !== "undefined") add(debugPanel);
+	if (typeof shaderEffectsPanel !== "undefined") add(shaderEffectsPanel);
+	add(window.midiPanel);
+	add(window.scenePanel);
+	add(helpPanel);
+	const controls = document.getElementById("controls");
+	if (controls) {
+		list.push({el: controls, visible: () => !controls.classList.contains("hide"), hide: () => controls.classList.add("hide")});
+	}
+	return list;
+}
+
+/** Close every overlay panel except the one whose element is `el`. */
+function closeOtherPanels(el) {
+	for (const p of overlayPanels()) if (p.el !== el && p.visible()) p.hide();
+}
+
+/** Toggle a panel; if it just opened, close the others. */
+function togglePanel(panel) {
+	if (!panel) return;
+	panel.toggle();
+	if (panel.visible) closeOtherPanels(panel.el);
+}
+
+/** Open a panel (no toggle) and close the others. */
+function showPanel(panel) {
+	if (!panel) return;
+	panel.show();
+	if (panel.visible) closeOtherPanels(panel.el);
+}
+
+function toggleSymmetryDebug() {
+	if (typeof shaderEffects === "undefined" || !shaderEffects.effectsConfig.symmetry) return;
+	const on = !(shaderEffects.effectsConfig.symmetry.debug > 0.5);
+	shaderEffects.updateEffectParam("symmetry", "debug", on ? 1.0 : 0.0);
+	console.log("Symmetry debug toggled: ", on);
+}
+
+function toggleControls() {
+	const controls = document.getElementById("controls");
+	if (controls && !controls.classList.toggle("hide")) closeOtherPanels(controls);
+}
+
+// Keyboard shortcuts: one table drives keyPressed and the H help panel. Keys
+// held with Cmd / Ctrl / Alt are left alone (Cmd+S = save the image, bound in
+// library/utils/utils.js). `keys` are KeyboardEvent.key values, lowercased.
+const SHORTCUTS = [
+	{keys: ["e"], label: "E", text: "Effects panel: shader params, MIDI learn", run: () => typeof shaderEffectsPanel !== "undefined" && togglePanel(shaderEffectsPanel)},
+	{keys: ["s"], label: "S", text: "Scenes panel: scene params, MIDI learn", run: () => togglePanel(window.scenePanel)},
+	{keys: ["m"], label: "M", text: "MIDI panel: S-1 knobs & keys, Perform (banks, presets, looks)", run: () => togglePanel(window.midiPanel)},
+	{keys: ["a"], label: "A", text: "Audio panel: levels, beat, FPS", run: () => typeof debugPanel !== "undefined" && togglePanel(debugPanel)},
+	{keys: ["l"], label: "L", text: "Loop countdown (shown in the audio panel)", run: () => toggleLoopCountdown()},
+	{keys: ["g"], label: "G", text: "Guides: symmetry debug", run: toggleSymmetryDebug},
+	{keys: ["c"], label: "C", text: "Download controls", run: toggleControls},
+	{keys: ["h", "?"], label: "H  ?", text: "This help", run: () => togglePanel(helpPanel)},
+	{keys: ["escape"], label: "Esc", text: "Close the open panel (cancels a MIDI learn first)", run: () => closeOtherPanels(null)},
+	{keys: [], label: "0–9", text: "Scene by number: 1 then 2 = scene 12"},
+	{keys: [], label: "Cmd S", text: "Save the image"},
+];
+
+/** H / ? — lists SHORTCUTS. Same look and place as the other panels. */
+const helpPanel = {
+	el: null,
+	visible: false,
+	_build() {
+		if (this.el) return;
+		const el = document.createElement("div");
+		el.className = "shader-effects-panel help-panel is-hidden";
+		el.innerHTML = `<div class="shader-effects-panel__header"><span class="shader-effects-panel__title">Keyboard</span><span class="shader-effects-panel__hint">H · Esc closes</span></div>`;
+		const list = document.createElement("div");
+		list.className = "help-panel__list";
+		for (const s of SHORTCUTS) {
+			const row = document.createElement("div");
+			row.className = "help-panel__row";
+			const keyEl = document.createElement("kbd");
+			keyEl.className = "help-panel__key";
+			keyEl.textContent = s.label;
+			const text = document.createElement("span");
+			text.textContent = s.text;
+			row.append(keyEl, text);
+			list.appendChild(row);
+		}
+		el.appendChild(list);
+		document.body.appendChild(el);
+		this.el = el;
+	},
+	toggle() {
+		if (this.visible) this.hide();
+		else this.show();
+	},
+	show() {
+		this._build();
+		this.visible = true;
+		this.el.classList.remove("is-hidden");
+	},
+	hide() {
+		this.visible = false;
+		this.el?.classList.add("is-hidden");
+	},
+}; // built on first show (sketch.js runs in <head>, before <body> exists)
+
+function keyPressed(event) {
+	const e = event || window.event;
+	if (e?.metaKey || e?.ctrlKey || e?.altKey) return;
 	const tag = document.activeElement?.tagName;
 	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) {
 		return;
 	}
 
-	if (key === "D" || key === "d") {
-		if (typeof debugPanel !== "undefined") debugPanel.toggle();
+	const pressed = String(e?.key ?? key).toLowerCase();
+	const shortcut = SHORTCUTS.find((s) => s.keys.includes(pressed));
+	if (shortcut) {
+		shortcut.run();
+		return;
 	}
 
-	if (key === "E" || key === "e") {
-		if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.toggle();
-	}
-
-	if (key === "L" || key === "l") {
-		toggleLoopCountdown();
-	}
-
-	if (key === "M" || key === "m") {
-		if (typeof midiClockOsc !== "undefined") midiClockOsc.toggleOverlay();
-	}
-
-	if (key === "G" || key === "g") {
-		if (typeof shaderEffects !== "undefined") {
-			const currentDebug = shaderEffects.effectsConfig.symmetry.debug;
-			const newDebug = currentDebug > 0.5 ? 0.0 : 1.0;
-			shaderEffects.updateEffectParam("symmetry", "debug", newDebug);
-			console.log("Symmetry debug toggled: ", newDebug > 0.5);
-		}
-	}
-
-	if (key === "C" || key === "c") {
-		document.getElementById("controls")?.classList.toggle("hide");
+	// Scene selection: digits only, buffered like a vim count. "1" then "2"
+	// within SCENE_KEY_TIMEOUT_MS means scene 12 (1-indexed into the manifest),
+	// not "scene 1" followed by "scene 2".
+	if (key >= "0" && key <= "9") {
+		clearTimeout(sceneKeyTimer);
+		sceneKeyBuffer += key;
+		sceneKeyTimer = setTimeout(() => {
+			const n = Number.parseInt(sceneKeyBuffer, 10);
+			sceneKeyBuffer = "";
+			if (Number.isFinite(n) && n >= 1) window.sceneHost?.showIndex(n - 1);
+		}, SCENE_KEY_TIMEOUT_MS);
 	}
 }

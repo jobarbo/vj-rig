@@ -59,6 +59,8 @@ canvas.p5Canvas {
 	width: 100vw !important;
 	height: 100vh !important;
 	object-fit: contain;
+	/* Pinned to the left edge: the panels open on the right */
+	object-position: left center;
 	/* Default: sharp pixels when the buffer is smaller than the screen */
 	image-rendering: pixelated;
 	image-rendering: crisp-edges;
@@ -68,12 +70,667 @@ canvas.p5Canvas.is-smooth {
 	image-rendering: auto;
 }
 
+/* ---------------------------------------------------------------------------
+   Scene stage — the off-screen host for scene surfaces.
+
+   Deliberately NOT display:none: a hidden <video> stops decoding frames.
+   The id selector outranks the bare `canvas.p5Canvas` rule above at equal
+   !important weight, which is what stops every scene canvas from being blown
+   up to 100vw x 100vh. setCrispPixels() also walks `canvas.p5Canvas` and will
+   touch these — harmless with this override, noted so it isn't debugged later.
+--------------------------------------------------------------------------- */
+#scene-stage {
+	position: fixed;
+	left: -100000px;
+	top: 0;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+	opacity: 0;
+	pointer-events: none;
+	z-index: -1;
+}
+
+#scene-stage canvas.p5Canvas,
+#scene-stage canvas,
+#scene-stage video,
+#scene-stage img {
+	width: auto !important;
+	height: auto !important;
+	max-width: none !important;
+	max-height: none !important;
+	object-fit: fill !important;
+	image-rendering: auto !important;
+	position: static !important;
+	margin: 0 !important;
+}
+
+/* Scene param panel — reuses .shader-effects-panel__* classes from the
+   shader panel (see shaderEffectsPanel.js) but is a separate DOM tree, since
+   that panel hardcodes its own id. Top right like every panel: one open at a
+   time (togglePanel in sketch.js). */
+.scene-panel {
+	left: auto;
+	right: 12px;
+}
+
+.scene-panel__toolbar {
+	margin-bottom: 6px;
+}
+
+.scene-panel .scene-panel__presets {
+	flex: 1;
+	min-width: 0;
+	max-width: none;
+}
+
+/* Doubled class: .shader-effects-panel__apply is declared later in this file. */
+.scene-panel .scene-panel__btn {
+	width: auto;
+	padding: 0 5px;
+	font-size: 9px;
+}
+
+.scene-panel__error {
+	margin: 0 0 6px;
+	padding: 4px 6px;
+	border-radius: 3px;
+	background: rgba(255, 70, 70, 0.2);
+	color: #ffb4b4;
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-height: 8em;
+	overflow: auto;
+	text-transform: none;
+}
+
+/* ── Param rows in panel V ───────────────────────────────────────────────
+   [live dot] [name …………] [value / checkbox] [MIDI chip] [×]
+   The name takes the slack and ellipsises; everything right of it has a fixed
+   width so the chips line up in a column. */
+.scene-panel .shader-effects-panel__control-meta {
+	justify-content: flex-start;
+	gap: 6px;
+}
+
+.scene-panel__name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scene-panel .shader-effects-panel__number {
+	width: 64px;
+	flex-shrink: 0;
+}
+
+/* ── MIDI learn chip (scene/midiChip.js) ── */
+.midi-chip-wrap {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.midi-chip {
+	box-sizing: border-box;
+	/* Fixed width: "MIDI" → "TURN…" → "CC127" must not shift the row. */
+	width: 50px;
+	height: 18px;
+	padding: 0 3px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 9px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.4);
+	font:
+		9px/1 "Courier New",
+		ui-monospace,
+		monospace;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		color 0.12s,
+		border-color 0.12s,
+		background 0.12s;
+}
+
+.midi-chip:hover {
+	color: #fff;
+	border-color: rgba(110, 200, 255, 0.6);
+}
+
+.midi-chip.is-bound {
+	border-color: rgba(110, 200, 255, 0.5);
+	background: rgba(110, 200, 255, 0.16);
+	color: #cfefff;
+}
+
+.midi-chip.is-learning {
+	border-color: #ffb43c;
+	background: rgba(255, 180, 60, 0.22);
+	color: #ffd89a;
+	animation: midi-chip-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes midi-chip-pulse {
+	50% {
+		background: rgba(255, 180, 60, 0.05);
+	}
+}
+
+/* Space is always reserved so binding/unbinding never shifts the row. */
+.midi-chip__clear,
+.midi-chip__icon {
+	width: 16px;
+	height: 18px;
+	padding: 0;
+	border: none;
+	background: none;
+	color: rgba(255, 255, 255, 0.35);
+	font: 12px/1 ui-monospace, monospace;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.midi-chip__clear {
+	visibility: hidden;
+}
+
+.midi-chip-wrap.is-bound .midi-chip__clear {
+	visibility: visible;
+}
+
+.midi-chip__clear:hover {
+	color: #ff8a8a;
+}
+
+.midi-chip__icon:hover {
+	color: #fff;
+}
+
+/* Panel E's "learn" (CC → param) and "key" (S-1 key → effect) buttons live in
+   the library submodule at a fixed 22–26px, so their labels overflow. Matched
+   by title since they have no class of their own; styled like .midi-chip.
+   Inline padding/font-size from the submodule need !important to override. */
+.shader-effects-panel__apply[title^="Bind the next MIDI CC"],
+.shader-effects-panel__clone[title^="Next S-1 key"] {
+	box-sizing: border-box;
+	width: 50px;
+	height: 18px;
+	padding: 0 3px !important;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 9px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.45);
+	font:
+		9px/1 "Courier New",
+		ui-monospace,
+		monospace !important;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.shader-effects-panel__apply[title^="Bind the next MIDI CC"]:hover,
+.shader-effects-panel__clone[title^="Next S-1 key"]:hover {
+	color: #fff;
+	border-color: rgba(110, 200, 255, 0.6);
+	background: transparent;
+}
+
+/* S-1 MIDI map panel (width: the shared .shader-effects-panel rule) */
+.midi-panel {
+	top: 12px;
+	right: 12px;
+	max-height: calc(100vh - 24px);
+	z-index: 9996;
+}
+
+.midi-panel__status {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 8px;
+	padding: 8px;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	flex-shrink: 0;
+}
+
+.midi-panel__status-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+}
+
+.midi-panel__status-meta {
+	justify-content: space-between;
+	opacity: 0.65;
+	font-size: 10px;
+}
+
+.midi-panel__dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	background: #666;
+}
+
+.midi-panel__dot.is-ok {
+	background: #4ade80;
+	box-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
+}
+
+.midi-panel__dot.is-warn {
+	background: #fbbf24;
+}
+
+.midi-panel__activity {
+	text-align: right;
+	max-width: 55%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.midi-panel__toolbar {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 8px;
+	flex-shrink: 0;
+}
+
+.midi-panel__search {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 8px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(0, 0, 0, 0.35);
+	color: #eee;
+	font: inherit;
+	font-size: 11px;
+}
+
+.midi-panel__search:focus {
+	outline: none;
+	border-color: rgba(74, 222, 128, 0.55);
+}
+
+.midi-panel__btn.is-armed {
+	border-color: rgba(74, 222, 128, 0.7);
+	color: #4ade80;
+}
+
+.midi-panel__legend {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 8px;
+	padding-bottom: 8px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	flex-shrink: 0;
+	font-size: 10px;
+	opacity: 0.7;
+}
+
+.midi-panel__pill {
+	padding: 2px 7px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	background: rgba(255, 255, 255, 0.05);
+}
+
+.midi-panel__pill--target {
+	border-color: rgba(96, 165, 250, 0.45);
+	background: rgba(96, 165, 250, 0.12);
+	color: #93c5fd;
+}
+
+.midi-panel__arrow {
+	opacity: 0.45;
+	font-size: 12px;
+}
+
+.midi-panel__list {
+	gap: 6px;
+}
+
+.midi-panel__section {
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 4px;
+	background: rgba(0, 0, 0, 0.2);
+	/* 	overflow: hidden; */
+}
+
+.midi-panel__section-title {
+	cursor: pointer;
+	list-style: none;
+	padding: 6px 8px;
+	font-size: 10px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	opacity: 0.7;
+	user-select: none;
+}
+
+.midi-panel__section-title::-webkit-details-marker {
+	display: none;
+}
+
+.midi-panel__section-title::after {
+	content: "▸";
+	float: right;
+	opacity: 0.5;
+	transition: transform 0.12s ease;
+}
+
+.midi-panel__section[open] > .midi-panel__section-title::after {
+	transform: rotate(90deg);
+}
+
+.midi-panel__section-body {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 0 6px 6px;
+}
+
+.midi-panel__row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 7px 8px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	background: rgba(255, 255, 255, 0.03);
+	transition:
+		border-color 0.15s ease,
+		background 0.15s ease;
+}
+
+.midi-panel__row.is-unmapped {
+	opacity: 0.55;
+}
+
+.midi-panel__row.is-mapped {
+	opacity: 1;
+}
+
+.midi-panel__row.is-custom {
+	border-color: rgba(96, 165, 250, 0.35);
+}
+
+.midi-panel__row.is-active {
+	border-color: rgba(74, 222, 128, 0.75);
+	background: rgba(74, 222, 128, 0.08);
+}
+
+.midi-panel__row-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.midi-panel__knob {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+	flex: 1;
+}
+
+.midi-panel__knob-name {
+	font-size: 11px;
+	font-weight: bold;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.midi-panel__cc {
+	font-size: 9px;
+	opacity: 0.45;
+}
+
+.midi-panel__badge {
+	flex-shrink: 0;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 9px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	opacity: 0.75;
+}
+
+.midi-panel__badge.is-custom {
+	border-color: rgba(96, 165, 250, 0.55);
+	color: #93c5fd;
+	opacity: 1;
+}
+
+.midi-panel__meter-track {
+	height: 3px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.08);
+	overflow: hidden;
+}
+
+.midi-panel__meter-fill {
+	height: 100%;
+	width: 0%;
+	border-radius: 2px;
+	background: #4ade80;
+	transition: width 0.06s linear;
+}
+
+.midi-panel__bind {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+}
+
+.midi-panel__range {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.midi-panel__range-label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: 1;
+	min-width: 0;
+	font-size: 9px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	opacity: 0.65;
+}
+
+.midi-panel__range-input {
+	flex: 1;
+	min-width: 0;
+	width: 100%;
+	padding: 3px 6px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(0, 0, 0, 0.4);
+	color: #eee;
+	font: inherit;
+	font-size: 11px;
+	opacity: 1;
+}
+
+.midi-panel__range-input:focus {
+	outline: none;
+	border-color: rgba(96, 165, 250, 0.55);
+}
+
+.midi-panel__range-input:disabled {
+	opacity: 0.35;
+}
+
+.midi-panel__select {
+	flex: 1;
+	min-width: 0;
+	max-width: none;
+	padding: 4px 6px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(0, 0, 0, 0.4);
+	color: #eee;
+	font: inherit;
+	font-size: 11px;
+}
+
+.midi-panel__select:focus {
+	outline: none;
+	border-color: rgba(96, 165, 250, 0.55);
+}
+
+.midi-panel__clear {
+	flex-shrink: 0;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	background: transparent;
+	color: #aaa;
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+}
+
+.midi-panel__clear:hover:not(:disabled) {
+	border-color: rgba(248, 113, 113, 0.6);
+	color: #f87171;
+}
+
+.midi-panel__clear:disabled {
+	opacity: 0.25;
+	cursor: default;
+}
+
+.midi-panel__notes {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid rgba(255, 255, 255, 0.08);
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 28vh;
+	overflow: hidden;
+}
+
+.midi-panel__notes-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.midi-panel__notes-title {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	opacity: 0.75;
+}
+
+.midi-panel__notes-hint {
+	margin: 0;
+	font-size: 10px;
+	line-height: 1.35;
+	opacity: 0.55;
+}
+
+.midi-panel__notes-list {
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-height: 0;
+}
+
+.midi-panel__notes-empty {
+	font-size: 11px;
+	opacity: 0.45;
+	padding: 4px 0;
+}
+
+.midi-panel__note-row {
+	display: grid;
+	grid-template-columns: minmax(4.5rem, auto) 1fr minmax(4.5rem, auto) auto auto;
+	gap: 4px;
+	align-items: center;
+	padding: 4px 6px;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.03);
+	border: 1px solid transparent;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.midi-panel__note-row.is-active {
+	border-color: rgba(120, 200, 255, 0.45);
+	background: rgba(80, 140, 200, 0.12);
+}
+
+.midi-panel__note-label {
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.midi-panel__mode {
+	flex: 0 0 auto;
+	width: auto;
+}
+
+.midi-panel__badge--mode {
+	font-size: 9px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	opacity: 0.8;
+}
+
+.midi-panel__badge--mode.is-latch {
+	color: #9fd4ff;
+}
+
+.midi-panel__footer {
+	display: flex;
+	gap: 6px;
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid rgba(255, 255, 255, 0.08);
+	flex-shrink: 0;
+}
+
+.midi-panel__footer .shader-effects-panel__apply {
+	flex: 1;
+}
+
 .reload-transition__image {
 	display: block;
 	/* Match canvas.p5Canvas sizing so the snapshot overlays the canvas exactly */
 	width: 100vw;
 	height: 100vh;
 	object-fit: contain;
+	object-position: left center;
 	image-rendering: pixelated;
 	image-rendering: crisp-edges;
 }
@@ -145,9 +802,9 @@ canvas.p5Canvas.is-smooth {
 .debug-panel {
 	position: fixed;
 	top: 12px;
-	left: 12px;
+	right: 12px;
 	z-index: 9995;
-	width: 240px;
+	width: min(460px, calc(100vw - 24px));
 	padding: 10px 12px 12px;
 	box-sizing: border-box;
 	background: rgba(8, 10, 14, 0.82);
@@ -433,7 +1090,8 @@ canvas.p5Canvas.is-smooth {
 	top: 12px;
 	right: 12px;
 	z-index: 9995;
-	width: min(320px, calc(100vw - 24px));
+	/* every panel (E, M, V, D) is this wide, top right, one open at a time */
+	width: min(460px, calc(100vw - 24px));
 	max-height: calc(100vh - 24px);
 	display: flex;
 	flex-direction: column;
@@ -587,19 +1245,27 @@ canvas.p5Canvas.is-smooth {
 }
 
 .shader-effects-panel__list {
-	overflow: auto;
+	/* Only vertical scroll — overflow:auto also showed a horizontal bar when
+	   range inputs were ~1px wider than the list (classic gutter overflow).
+	   Keep flex-basis as 0% (via flex:1), not 0px — with an auto-height panel,
+	   0px collapses the list so drawers never show. */
+	overflow-x: hidden;
+	overflow-y: auto;
 	flex: 1;
 	min-height: 0;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	padding-right: 2px;
+	overscroll-behavior: contain;
 }
 
 .shader-effects-panel__drawer {
 	border: 1px solid rgba(255, 255, 255, 0.08);
 	border-radius: 4px;
 	background: rgba(255, 255, 255, 0.03);
+	min-width: 0;
+	max-width: 100%;
 }
 
 .shader-effects-panel__drawer.is-enabled {
@@ -697,6 +1363,27 @@ canvas.p5Canvas.is-smooth {
 	padding-top: 8px;
 	border-top: 1px solid rgba(255, 255, 255, 0.1);
 	flex-shrink: 0;
+	min-width: 0;
+}
+
+.shader-effects-panel__clear {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+	opacity: 0.65;
+	font-size: 10px;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+.shader-effects-panel__clear input {
+	width: 12px;
+	height: 12px;
+	margin: 0;
+	accent-color: #f88;
+	cursor: pointer;
 }
 
 .shader-effects-panel__template {
@@ -742,6 +1429,27 @@ canvas.p5Canvas.is-smooth {
 .shader-effects-panel__add:disabled {
 	opacity: 0.35;
 	cursor: default;
+}
+
+.shader-effects-panel__io {
+	height: 28px;
+	padding: 0 7px;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 4px;
+	background: rgba(0, 0, 0, 0.35);
+	color: rgba(220, 235, 255, 0.9);
+	font:
+		10px/1 "Courier New",
+		ui-monospace,
+		monospace;
+	cursor: pointer;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.shader-effects-panel__io:hover {
+	background: rgba(110, 200, 255, 0.18);
+	border-color: rgba(110, 200, 255, 0.45);
 }
 
 .shader-effects-panel__body {
@@ -820,7 +1528,353 @@ canvas.p5Canvas.is-smooth {
 .shader-effects-panel__control input[type="range"],
 .shader-effects-panel__slider {
 	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
 	margin: 0;
 	accent-color: #6ec8ff;
 	cursor: pointer;
+}
+
+/* Panel M ▸ Perform (banks per S-1 pattern, pickup, latch, presets, looks) */
+.midi-panel__perform {
+	flex-shrink: 0;
+	margin-bottom: 8px;
+}
+
+.midi-panel__perform-body {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	padding: 0 6px 6px;
+	font-size: 11px;
+	/* leave room for the knob list below: the section scrolls on its own */
+	max-height: 38vh;
+	overflow-y: auto;
+}
+
+/* Panel M buttons keep their label on one line (Find knob, Learn note, Perform…) */
+.midi-panel .midi-panel__btn {
+	flex: 0 0 auto;
+	width: auto;
+	white-space: nowrap;
+	padding: 2px 8px;
+}
+
+.midi-panel__perf-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.midi-panel__perf-title {
+	font-weight: bold;
+}
+
+.midi-panel__perf-toggle {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex: 1;
+	min-width: 0;
+	cursor: pointer;
+}
+
+.midi-panel__perf-status {
+	opacity: 0.65;
+	font-size: 10px;
+}
+
+.midi-panel__perf-presets {
+	gap: 4px;
+}
+
+.midi-panel__perf-preset {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+}
+
+.midi-panel__preset {
+	min-width: 28px;
+}
+
+.midi-panel__preset.is-stored {
+	border-color: rgba(74, 222, 128, 0.6);
+}
+
+.midi-panel__preset.is-last {
+	background: rgba(74, 222, 128, 0.18);
+}
+
+.midi-panel__chip-wrap {
+	display: inline-flex;
+	gap: 2px;
+}
+
+.midi-panel__chip {
+	padding: 1px 5px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	background: transparent;
+	color: #aaa;
+	font: inherit;
+	font-size: 9px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.midi-panel__chip.is-bound {
+	color: #93c5fd;
+	border-color: rgba(96, 165, 250, 0.55);
+}
+
+.midi-panel__chip.is-learning {
+	color: #fbbf24;
+	border-color: #fbbf24;
+}
+
+.midi-panel__chip--clear:hover {
+	color: #f87171;
+	border-color: rgba(248, 113, 113, 0.6);
+}
+
+/* H / ? — keyboard help (sketch.js helpPanel), same frame as the other panels */
+.help-panel__list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 4px 2px;
+	font-size: 11px;
+}
+
+.help-panel__row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.help-panel__key {
+	flex: 0 0 76px;
+	text-align: center;
+	padding: 2px 6px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	background: rgba(255, 255, 255, 0.06);
+	font: inherit;
+	font-weight: bold;
+	white-space: nowrap;
+}
+
+/* ── Sound → params (audio/audioLinksPanel.js) ── */
+/* panel A grows with the link list: scroll inside the viewport */
+.debug-panel {
+	max-height: calc(100vh - 24px);
+	overflow-y: auto;
+}
+
+.audio-chip {
+	flex-shrink: 0;
+	margin-left: 4px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	background: transparent;
+	color: #aaa;
+	font: inherit;
+	font-size: 9px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.audio-chip.is-bound {
+	color: #f0abfc;
+	border-color: rgba(240, 171, 252, 0.6);
+}
+
+.audio-chip.is-off {
+	opacity: 0.5;
+}
+
+.audio-link--inline {
+	margin-top: 6px;
+}
+
+.audio-link {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 6px 8px;
+	border-radius: 4px;
+	border: 1px solid rgba(240, 171, 252, 0.25);
+	background: rgba(240, 171, 252, 0.04);
+	font-size: 10px;
+}
+
+.audio-link__head,
+.audio-link__row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.audio-link__feature {
+	flex: 1;
+}
+
+.audio-link__on {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	white-space: nowrap;
+}
+
+.audio-link__btn {
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: transparent;
+	color: #ccc;
+	cursor: pointer;
+}
+
+.audio-link__btn--remove:hover {
+	color: #f87171;
+	border-color: rgba(248, 113, 113, 0.6);
+}
+
+.audio-link__label {
+	flex: 0 0 74px;
+	opacity: 0.75;
+	white-space: nowrap;
+}
+
+.audio-link__range {
+	flex: 1;
+	min-width: 0;
+}
+
+.audio-link__value {
+	flex: 0 0 72px;
+	text-align: right;
+	opacity: 0.8;
+	white-space: nowrap;
+}
+
+.audio-link__num {
+	flex: 1;
+	min-width: 0;
+	width: auto;
+}
+
+.audio-link__arrow {
+	opacity: 0.5;
+}
+
+.audio-link__meter {
+	position: relative;
+	height: 8px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.06);
+	overflow: hidden;
+}
+
+.audio-link__zone {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	background: rgba(240, 171, 252, 0.16);
+}
+
+.audio-link__level {
+	position: absolute;
+	top: 2px;
+	bottom: 2px;
+	left: 0;
+	background: #f0abfc;
+	opacity: 0.85;
+}
+
+.audio-link__thresh {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1px;
+	background: #fbbf24;
+}
+
+.audio-link__readout {
+	opacity: 0.7;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.audio-links__title {
+	margin-top: 4px;
+}
+
+.audio-links__depth {
+	margin: 4px 0 6px;
+	font-size: 10px;
+}
+
+.audio-links__list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.audio-links__item > .audio-link {
+	margin-top: 4px;
+}
+
+.audio-links__summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	font-size: 10px;
+}
+
+.audio-links__name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.audio-links__mini {
+	flex: 0 0 60px;
+	height: 4px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.08);
+	overflow: hidden;
+}
+
+.audio-links__mini-fill {
+	display: block;
+	height: 100%;
+	width: 0;
+	background: #f0abfc;
+}
+
+.audio-links__empty {
+	opacity: 0.6;
+	font-size: 10px;
+}
+
+.audio-links__foot {
+	margin-top: 8px;
+}
+
+.audio-links__foot .midi-panel__btn {
+	width: auto;
+	white-space: nowrap;
+	padding: 2px 8px;
 }

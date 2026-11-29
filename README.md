@@ -1,6 +1,6 @@
 # VJ Rig
 
-Venue-agnostic live visuals: mic-reactive shaders, MIDI Grid knobs, shader effects panel, and optional TouchDesigner MIDI clock over OSC.
+Venue-agnostic live visuals: S-1–reactive shaders (MIDI + USB audio), shader effects panel, modular scenes, and optional TouchDesigner MIDI clock over OSC.
 
 ## Quick start
 
@@ -10,7 +10,7 @@ npm install
 npm start
 ```
 
-Open [http://localhost:3301](http://localhost:3301).
+Open [http://localhost:3301](http://localhost:3301) in **Chrome or Edge** (Web MIDI). Saving files under `public/` reloads the page automatically.
 
 Optional seed: `http://localhost:3301/?seed=my-show-seed`
 
@@ -18,20 +18,68 @@ Optional seed: `http://localhost:3301/?seed=my-show-seed`
 
 | Key | Action |
 |-----|--------|
-| `D` | Debug panel (FPS, audio) |
-| `E` | Shader effects panel |
-| `L` | Loop countdown |
+| `H` / `?` | Keyboard help (this list, on screen) |
+| `E` | Effects panel (shader params + MIDI learn) |
+| `S` | Scenes panel (scene params + MIDI learn) |
+| `M` | MIDI panel (S-1 knobs + keys, Perform: banks, presets, looks) |
+| `A` | Audio panel (levels, beat, FPS) |
+| `L` | Loop countdown (in the audio panel) |
+| `G` | Guides: symmetry debug |
 | `C` | Toggle download controls |
-| `G` | Symmetry debug |
-| `M` | MIDI clock overlay (OSC) |
+| `Esc` | Close the open panel (cancels a pending MIDI learn first) |
+| `Cmd`/`Ctrl` + `S` | Save the image |
+| `0`–`9` | Scene select (buffered, e.g. `1` `2` → scene 12) |
 
-## MIDI Grid
+## Roland S-1 (MIDI + USB audio)
 
-Device name `"Grid"`. CC 32+ map to shader uniforms (see `setupMidiKnobs` in `public/sketch.js`).
+Use the S-1 as a linked performance controller: turning Filter / LFO / ENV knobs drives both the synth and the shader FX.
 
-## Microphone
+**Setup**
 
-Audio maps energy → zoom / pixel-sort. Allow mic access when prompted.
+1. USB-C to the computer; **AIRA LINK off**, then power-cycle the S-1 if ports don’t appear.
+2. Set the S-1 MIDI channel to **3** (dashboard default).
+3. Click the canvas once to unlock audio + MIDI permissions.
+
+All MIDI bindings live in one table, `public/midi/midiRouter.js` (same rules as the TouchDesigner rig), stored in `localStorage` `vjMidiRouter`. The old keys (`vjS1Maps`, `vjS1NoteMaps`, `vjMidiLearns`, `vjSceneNoteMidi`) were migrated once and are left as a backup. Tests: `npm run test:midi`.
+
+**Map panel (`M`)** — pick a shader param for each S-1 knob, in the bank being edited (see Perform below). **Reset defaults** restores the factory panel-M maps (global bank). **Clock overlay** toggles the OSC MIDI-clock HUD (formerly key M).
+
+**Keyboard → effects** (same panel) — **Learn note**, then assign a shader effect. **Hold** (default): the effect is on while the key is down, then goes back to how it was. **Latch**: each Note On flips it; Note Off ignored.
+
+**Perform** (top of panel M; every control has a **MIDI** chip to learn it on an S-1 key or knob):
+
+- **Banks per S-1 pattern** — the S-1 sends a Program Change on ch 16 when its pattern changes. **Learn / edit** = *current S-1 pattern* (default) or *global*: switch the S-1 to pattern 2, learn, and those bindings only work on pattern 2 (same knob, different effect per pattern). Per knob/key the pattern's bindings win; global ones apply when the pattern has none. Until the S-1 has sent a pattern change, learns go to global. **Bank lock** freezes the bank; **Unmap all (pattern N)** clears one pattern.
+- **Knob pickup** (on by default) — after a pattern change, a preset or a mouse edit, a knob only takes over once it crosses the param's current value. The panel says which way to turn.
+- **Latch** — keys flip instead of hold (learn the S-1 HOLD button to it). Save / Latch themselves stay momentary.
+- **↑ / ↓** — move the last effect you drove from the S-1 one place in the pass order (disabled effects included); only an enabled effect moves.
+- **Presets 1–7** — hold **Save** + a preset to store the look (pass order + effects on + scene), preset alone to recall it. Param values are not stored: the knobs stay in charge.
+- **Looks per S-1 pattern** — **Save look** stores the look in the current pattern (or hold Save while changing pattern). Changing pattern recalls it (**Looks follow S-1 pattern**); **Looks include the scene** off = effects only. Stored in `vjPerform`.
+
+**Default CC map** (MIDI channel 3):
+
+| CC | S-1 | Shader param |
+|----|-----|----------------|
+| 74 | Filter Cutoff | `pixelSort.threshold` |
+| 71 | Filter Reso | `pixelSort.sortAmount` |
+| 3 | LFO Rate | `symmetry.rotationSpeed` |
+| 13 | LFO Pitch | `symmetry.rotationStartingAngle` (smoothed) |
+| 73 | Env Attack | `pixelSort.invert` |
+| 75 | Env Decay | `pixelSort.sampleCount` |
+| 30 | Env Sustain | `symmetry.translationSpeedX/Y` |
+| 72 | Env Release | `symmetry.timeMultiplier` |
+
+**Learn** — press **learn** next to a param in panel **E** (next knob) or the **MIDI** chip in panel **V** (next knob or key). It goes to the bank being edited; a knob learned in panel E replaces that knob's panel-M map in that bank. Scene bindings only fire while their scene is on screen.
+
+**Sound → params** — click **♪** next to a param in panel **E** (effects) or **S** (scenes) to drive it from the sound; its editor opens right under the param (click ♪ again to fold it). Every link is also listed in panel **A** (Audio → params), with:
+
+- **source**: energy, bass, mid, treble, volume, beat (+ subBass, lowMid, highMid, presence)
+- **output** min → max (**⇅** inverts: more sound → lower value)
+- **ignore below** (noise floor) / **full at** (lower = more sensitive), **threshold** (nothing moves before it), **curve** (>1 softens peaks, <1 punchier), **smooth** (glide)
+- a live meter: the sound level, the zone that counts, the threshold, and the value sent
+
+**Audio depth** (panel A and Perform in panel M, MIDI-learnable) scales how much the sound moves every linked param: 0 % leaves them at their output min. A linked param shows the live dot in E / S; click it to take manual control. Links live in `localStorage` `vjAudioLinks`; the three that were hardcoded in `sketch.js` are the defaults (**Reset to default links**). Code: `public/audio/audioLinks.js` (engine) + `audioLinksPanel.js` (UI). Tests: `npm test`.
+
+**USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **A** (audio) should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
 
 ## TouchDesigner OSC clock
 
@@ -63,8 +111,11 @@ npm run osc:test
 
 ```
 public/           static sketch (p5 + shaders)
+public/midi/      s1Midi.js, midiClockOsc.js
+public/scene/     modular scene host
+public/scenes/    scene folders
 public/library/   generative-utils submodule
-scripts/          osc-bridge.js, osc-test.js
+scripts/          osc-bridge.js, osc-test.js, dev-server.js
 ```
 
 ## Library submodule
