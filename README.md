@@ -18,13 +18,16 @@ Optional seed: `http://localhost:3301/?seed=my-show-seed`
 
 | Key | Action |
 |-----|--------|
-| `D` | Debug panel (FPS, audio) |
-| `E` | Shader effects panel (+ MIDI learn on params) |
-| `V` | Scene params panel (+ MIDI learn) |
-| `L` | Loop countdown |
+| `H` / `?` | Keyboard help (this list, on screen) |
+| `E` | Effects panel (shader params + MIDI learn) |
+| `S` | Scenes panel (scene params + MIDI learn) |
+| `M` | MIDI panel (S-1 knobs + keys, Perform: banks, presets, looks) |
+| `A` | Audio panel (levels, beat, FPS) |
+| `L` | Loop countdown (in the audio panel) |
+| `G` | Guides: symmetry debug |
 | `C` | Toggle download controls |
-| `G` | Symmetry debug |
-| `M` | S-1 MIDI map panel (knobs + keyboard → effects) |
+| `Esc` | Close the open panel (cancels a pending MIDI learn first) |
+| `Cmd`/`Ctrl` + `S` | Save the image |
 | `0`–`9` | Scene select (buffered, e.g. `1` `2` → scene 12) |
 
 ## Roland S-1 (MIDI + USB audio)
@@ -67,7 +70,7 @@ All MIDI bindings live in one table, `public/midi/midiRouter.js` (same rules as 
 
 **Learn** — press **learn** next to a param in panel **E** (next knob) or the **MIDI** chip in panel **V** (next knob or key). It goes to the bank being edited; a knob learned in panel E replaces that knob's panel-M map in that bank. Scene bindings only fire while their scene is on screen.
 
-**USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **D** should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
+**USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **A** (audio) should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
 
 ## TouchDesigner OSC clock
 

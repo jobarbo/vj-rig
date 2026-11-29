@@ -10,7 +10,8 @@
 // otherwise a single knob turn would bind in two places at once.
 
 function learners() {
-	return [window.midiLearn || window.sceneMidi, window.sceneParamMidi].filter(Boolean);
+	// midiRouter last: it also holds learns armed outside panels E / S (panel M's Perform chips)
+	return [window.midiLearn || window.sceneMidi, window.sceneParamMidi, window.midiRouter].filter(Boolean);
 }
 
 /** Cancel every armed learn. Returns true if one was armed. */

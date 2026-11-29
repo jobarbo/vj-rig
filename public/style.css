@@ -1639,3 +1639,30 @@ canvas.p5Canvas.is-smooth {
 	color: #f87171;
 	border-color: rgba(248, 113, 113, 0.6);
 }
+
+/* H / ? — keyboard help (sketch.js helpPanel), same frame as the other panels */
+.help-panel__list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 4px 2px;
+	font-size: 11px;
+}
+
+.help-panel__row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.help-panel__key {
+	flex: 0 0 76px;
+	text-align: center;
+	padding: 2px 6px;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	background: rgba(255, 255, 255, 0.06);
+	font: inherit;
+	font-weight: bold;
+	white-space: nowrap;
+}

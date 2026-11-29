@@ -47,7 +47,7 @@ const SCENE_KEY_TIMEOUT_MS = 500;
 const DEBUG_CONFIG = {
 	DEFAULT_PIXEL_DENSITY_DESKTOP: 1,
 	DEFAULT_PIXEL_DENSITY_MOBILE: 1,
-	HELP_TEXT: "Controls: D debug · E shaders · L loop · C controls · G symmetry debug · M S-1 MIDI map · V scene params · digits = scene",
+	HELP_TEXT: "Keys: H help · E effects · S scenes · M MIDI · A audio · L loop · G guides · C controls · Esc close · digits = scene",
 };
 
 const MIDI_CLOCK_CONFIG = {
@@ -283,6 +283,11 @@ function setupAudioReactive() {
 			audio: typeof audioAnalyzer !== "undefined" ? audioAnalyzer : null,
 			shaders: typeof shaderEffects !== "undefined" ? shaderEffects : null,
 		});
+		// key A here (the shared library labels it "Debug · D")
+		const title = debugPanel.el?.querySelector(".debug-panel__title");
+		const hint = debugPanel.el?.querySelector(".debug-panel__hint");
+		if (title) title.textContent = "Audio";
+		if (hint) hint.textContent = "A";
 	}
 
 	if (typeof shaderEffectsPanel !== "undefined" && typeof shaderEffects !== "undefined") {
@@ -440,8 +445,8 @@ async function draw() {
 	notifyFirstFrameReady();
 }
 
-// Overlay panels (D debug, E shaders, M MIDI, V scenes, C controls) all sit at
-// the top right, on top of each other: only one is open at a time.
+// Overlay panels (A audio, E effects, M MIDI, S scenes, H help, C controls) all
+// sit at the top right, on top of each other: only one is open at a time.
 function overlayPanels() {
 	const list = [];
 	const add = (p) => p?.el && list.push({el: p.el, visible: () => !!p.visible, hide: () => p.hide()});
@@ -449,6 +454,7 @@ function overlayPanels() {
 	if (typeof shaderEffectsPanel !== "undefined") add(shaderEffectsPanel);
 	add(window.midiPanel);
 	add(window.scenePanel);
+	add(helpPanel);
 	const controls = document.getElementById("controls");
 	if (controls) {
 		list.push({el: controls, visible: () => !controls.classList.contains("hide"), hide: () => controls.classList.add("hide")});
@@ -475,51 +481,94 @@ function showPanel(panel) {
 	if (panel.visible) closeOtherPanels(panel.el);
 }
 
-function keyPressed() {
+function toggleSymmetryDebug() {
+	if (typeof shaderEffects === "undefined" || !shaderEffects.effectsConfig.symmetry) return;
+	const on = !(shaderEffects.effectsConfig.symmetry.debug > 0.5);
+	shaderEffects.updateEffectParam("symmetry", "debug", on ? 1.0 : 0.0);
+	console.log("Symmetry debug toggled: ", on);
+}
+
+function toggleControls() {
+	const controls = document.getElementById("controls");
+	if (controls && !controls.classList.toggle("hide")) closeOtherPanels(controls);
+}
+
+// Keyboard shortcuts: one table drives keyPressed and the H help panel. Keys
+// held with Cmd / Ctrl / Alt are left alone (Cmd+S = save the image, bound in
+// library/utils/utils.js). `keys` are KeyboardEvent.key values, lowercased.
+const SHORTCUTS = [
+	{keys: ["e"], label: "E", text: "Effects panel: shader params, MIDI learn", run: () => typeof shaderEffectsPanel !== "undefined" && togglePanel(shaderEffectsPanel)},
+	{keys: ["s"], label: "S", text: "Scenes panel: scene params, MIDI learn", run: () => togglePanel(window.scenePanel)},
+	{keys: ["m"], label: "M", text: "MIDI panel: S-1 knobs & keys, Perform (banks, presets, looks)", run: () => togglePanel(window.midiPanel)},
+	{keys: ["a"], label: "A", text: "Audio panel: levels, beat, FPS", run: () => typeof debugPanel !== "undefined" && togglePanel(debugPanel)},
+	{keys: ["l"], label: "L", text: "Loop countdown (shown in the audio panel)", run: () => toggleLoopCountdown()},
+	{keys: ["g"], label: "G", text: "Guides: symmetry debug", run: toggleSymmetryDebug},
+	{keys: ["c"], label: "C", text: "Download controls", run: toggleControls},
+	{keys: ["h", "?"], label: "H  ?", text: "This help", run: () => togglePanel(helpPanel)},
+	{keys: ["escape"], label: "Esc", text: "Close the open panel (cancels a MIDI learn first)", run: () => closeOtherPanels(null)},
+	{keys: [], label: "0–9", text: "Scene by number: 1 then 2 = scene 12"},
+	{keys: [], label: "Cmd S", text: "Save the image"},
+];
+
+/** H / ? — lists SHORTCUTS. Same look and place as the other panels. */
+const helpPanel = {
+	el: null,
+	visible: false,
+	_build() {
+		if (this.el) return;
+		const el = document.createElement("div");
+		el.className = "shader-effects-panel help-panel is-hidden";
+		el.innerHTML = `<div class="shader-effects-panel__header"><span class="shader-effects-panel__title">Keyboard</span><span class="shader-effects-panel__hint">H · Esc closes</span></div>`;
+		const list = document.createElement("div");
+		list.className = "help-panel__list";
+		for (const s of SHORTCUTS) {
+			const row = document.createElement("div");
+			row.className = "help-panel__row";
+			const keyEl = document.createElement("kbd");
+			keyEl.className = "help-panel__key";
+			keyEl.textContent = s.label;
+			const text = document.createElement("span");
+			text.textContent = s.text;
+			row.append(keyEl, text);
+			list.appendChild(row);
+		}
+		el.appendChild(list);
+		document.body.appendChild(el);
+		this.el = el;
+	},
+	toggle() {
+		if (this.visible) this.hide();
+		else this.show();
+	},
+	show() {
+		this._build();
+		this.visible = true;
+		this.el.classList.remove("is-hidden");
+	},
+	hide() {
+		this.visible = false;
+		this.el?.classList.add("is-hidden");
+	},
+}; // built on first show (sketch.js runs in <head>, before <body> exists)
+
+function keyPressed(event) {
+	const e = event || window.event;
+	if (e?.metaKey || e?.ctrlKey || e?.altKey) return;
 	const tag = document.activeElement?.tagName;
 	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) {
 		return;
 	}
 
-	if (key === "D" || key === "d") {
-		if (typeof debugPanel !== "undefined") togglePanel(debugPanel);
-	}
-
-	if (key === "E" || key === "e") {
-		if (typeof shaderEffectsPanel !== "undefined") togglePanel(shaderEffectsPanel);
-	}
-
-	if (key === "L" || key === "l") {
-		toggleLoopCountdown();
-	}
-
-	if (key === "M" || key === "m") {
-		togglePanel(window.midiPanel);
-	}
-
-	if (key === "G" || key === "g") {
-		if (typeof shaderEffects !== "undefined" && shaderEffects.effectsConfig.symmetry) {
-			const currentDebug = shaderEffects.effectsConfig.symmetry.debug;
-			const newDebug = currentDebug > 0.5 ? 0.0 : 1.0;
-			shaderEffects.updateEffectParam("symmetry", "debug", newDebug);
-			console.log("Symmetry debug toggled: ", newDebug > 0.5);
-		}
-	}
-
-	if (key === "C" || key === "c") {
-		const controls = document.getElementById("controls");
-		if (controls && !controls.classList.toggle("hide")) closeOtherPanels(controls);
-	}
-
-	if (key === "V" || key === "v") {
-		togglePanel(window.scenePanel);
+	const pressed = String(e?.key ?? key).toLowerCase();
+	const shortcut = SHORTCUTS.find((s) => s.keys.includes(pressed));
+	if (shortcut) {
+		shortcut.run();
+		return;
 	}
 
 	// Scene selection: digits only, buffered like a vim count. "1" then "2"
 	// within SCENE_KEY_TIMEOUT_MS means scene 12 (1-indexed into the manifest),
-	// not "scene 1" followed by "scene 2". This is the only free key range:
-	// D E L M G C are taken above, and g and Cmd+S are additionally bound at
-	// document level in library/utils/utils.js.
+	// not "scene 1" followed by "scene 2".
 	if (key >= "0" && key <= "9") {
 		clearTimeout(sceneKeyTimer);
 		sceneKeyBuffer += key;

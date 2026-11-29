@@ -168,7 +168,7 @@ class ScenePanel {
 		panel.innerHTML = `
 			<div class="shader-effects-panel__header">
 				<span class="shader-effects-panel__title" data-ref="title">Scene</span>
-				<span class="shader-effects-panel__hint">V · digits switch</span>
+				<span class="shader-effects-panel__hint">S · digits switch</span>
 			</div>
 			<div class="scene-panel__error" data-ref="error" hidden></div>
 			<div class="shader-effects-panel__output-row scene-panel__toolbar">
