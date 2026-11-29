@@ -381,6 +381,11 @@ class ScenePanel {
 			meta.appendChild(nameEl);
 			meta.appendChild(number);
 			meta.appendChild(chip.root);
+			// ♪ link this param to the sound (audio/audioLinksPanel.js); its editor opens under the slider
+			const scene = window.sceneHost?.currentId;
+			if (scene && window.audioLinksPanel) {
+				meta.appendChild(window.audioLinksPanel.chip({type: "scene", scene, param: def.name}, {range: {min: def.min ?? 0, max: def.max ?? 1}, host: root}));
+			}
 			root.appendChild(meta);
 			root.appendChild(slider);
 		}

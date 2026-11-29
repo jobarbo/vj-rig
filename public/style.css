@@ -1666,3 +1666,215 @@ canvas.p5Canvas.is-smooth {
 	font-weight: bold;
 	white-space: nowrap;
 }
+
+/* ── Sound → params (audio/audioLinksPanel.js) ── */
+/* panel A grows with the link list: scroll inside the viewport */
+.debug-panel {
+	max-height: calc(100vh - 24px);
+	overflow-y: auto;
+}
+
+.audio-chip {
+	flex-shrink: 0;
+	margin-left: 4px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	background: transparent;
+	color: #aaa;
+	font: inherit;
+	font-size: 9px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.audio-chip.is-bound {
+	color: #f0abfc;
+	border-color: rgba(240, 171, 252, 0.6);
+}
+
+.audio-chip.is-off {
+	opacity: 0.5;
+}
+
+.audio-link--inline {
+	margin-top: 6px;
+}
+
+.audio-link {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 6px 8px;
+	border-radius: 4px;
+	border: 1px solid rgba(240, 171, 252, 0.25);
+	background: rgba(240, 171, 252, 0.04);
+	font-size: 10px;
+}
+
+.audio-link__head,
+.audio-link__row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.audio-link__feature {
+	flex: 1;
+}
+
+.audio-link__on {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	white-space: nowrap;
+}
+
+.audio-link__btn {
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 4px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: transparent;
+	color: #ccc;
+	cursor: pointer;
+}
+
+.audio-link__btn--remove:hover {
+	color: #f87171;
+	border-color: rgba(248, 113, 113, 0.6);
+}
+
+.audio-link__label {
+	flex: 0 0 74px;
+	opacity: 0.75;
+	white-space: nowrap;
+}
+
+.audio-link__range {
+	flex: 1;
+	min-width: 0;
+}
+
+.audio-link__value {
+	flex: 0 0 72px;
+	text-align: right;
+	opacity: 0.8;
+	white-space: nowrap;
+}
+
+.audio-link__num {
+	flex: 1;
+	min-width: 0;
+	width: auto;
+}
+
+.audio-link__arrow {
+	opacity: 0.5;
+}
+
+.audio-link__meter {
+	position: relative;
+	height: 8px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.06);
+	overflow: hidden;
+}
+
+.audio-link__zone {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	background: rgba(240, 171, 252, 0.16);
+}
+
+.audio-link__level {
+	position: absolute;
+	top: 2px;
+	bottom: 2px;
+	left: 0;
+	background: #f0abfc;
+	opacity: 0.85;
+}
+
+.audio-link__thresh {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1px;
+	background: #fbbf24;
+}
+
+.audio-link__readout {
+	opacity: 0.7;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.audio-links__title {
+	margin-top: 4px;
+}
+
+.audio-links__depth {
+	margin: 4px 0 6px;
+	font-size: 10px;
+}
+
+.audio-links__list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.audio-links__item > .audio-link {
+	margin-top: 4px;
+}
+
+.audio-links__summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	font-size: 10px;
+}
+
+.audio-links__name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.audio-links__mini {
+	flex: 0 0 60px;
+	height: 4px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.08);
+	overflow: hidden;
+}
+
+.audio-links__mini-fill {
+	display: block;
+	height: 100%;
+	width: 0;
+	background: #f0abfc;
+}
+
+.audio-links__empty {
+	opacity: 0.6;
+	font-size: 10px;
+}
+
+.audio-links__foot {
+	margin-top: 8px;
+}
+
+.audio-links__foot .midi-panel__btn {
+	width: auto;
+	white-space: nowrap;
+	padding: 2px 8px;
+}

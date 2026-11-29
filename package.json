@@ -8,7 +8,9 @@
 		"osc:bridge": "node ./scripts/osc-bridge.js",
 		"osc:test": "node ./scripts/osc-test.js",
 		"td:export": "node ./touchdesigner/export.mjs",
-		"test:midi": "node --test scripts/test-midi-router.mjs"
+		"test:midi": "node --test scripts/test-midi-router.mjs",
+		"test:audio": "node --test scripts/test-audio-links.mjs",
+		"test": "node --test scripts/test-midi-router.mjs scripts/test-audio-links.mjs"
 	},
 	"dependencies": {
 		"dotenv": "^16.0.3",

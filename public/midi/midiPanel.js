@@ -102,7 +102,8 @@
 			const R = window.midiRouter;
 			const el = this.performEl;
 			if (!el || !P || !R) return;
-			if (el.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return; // don't close an open menu
+			// don't close an open menu or drop a slider mid-drag
+			if (el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.type === "range")) return;
 			const st = P.state;
 			const fx = typeof shaderEffects !== "undefined" ? shaderEffects.effectsConfig : null;
 			// the router notifies on every MIDI message: redraw only when something shown changed
@@ -227,6 +228,29 @@
 				.map(Number)
 				.sort((a, b) => a - b);
 			text(row(), `${P.status.look ? P.status.look + " · " : ""}looks: ${stored.join(", ") || "none"}`, "midi-panel__perf-status");
+
+			// sound → params (audioLinks): how much the sound moves them
+			const r6 = row();
+			const lab = document.createElement("label");
+			lab.className = "midi-panel__perf-toggle";
+			lab.title = label("audioDepth");
+			const range = document.createElement("input");
+			range.type = "range";
+			range.min = "0";
+			range.max = "100";
+			range.step = "1";
+			range.value = String(Math.round((st.audioDepth ?? 1) * 100));
+			const pctEl = document.createElement("span");
+			pctEl.className = "midi-panel__perf-status";
+			pctEl.textContent = `${range.value}%`;
+			range.addEventListener("input", () => {
+				pctEl.textContent = `${range.value}%`;
+				P.set("audioDepth", Number(range.value) / 100);
+			});
+			range.addEventListener("keydown", (e) => e.stopPropagation());
+			range.addEventListener("change", () => range.blur());
+			lab.append(document.createTextNode("Audio depth"), range, pctEl);
+			r6.append(lab, this._rigChip("audioDepth"));
 		}
 
 		toggle() {

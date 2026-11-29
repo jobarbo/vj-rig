@@ -269,14 +269,11 @@ async function initScenes(canvasW, canvasH) {
 function setupAudioReactive() {
 	if (typeof audioKnob === "undefined") return;
 
-	audioKnob
-		.setSource("s1") // Roland S-1 USB audio; falls back to default mic if not found
-		// energy is already volume^1.4 — keep stepFrom moderate or the param stays pegged at outMin
-		// same 1.0–5.4 travel; smooth eases the follow so peaks and drops don't snap
-		.map("energy", "zoom", "zoomOutAmount", 1.0, 5.4, 0, 1, 1.4, 0.35, 0.92)
-		.map("bass", "pixelSort", "sortAmount", 0, 28, 0, 1, 2.2, 0.65)
-		// higher energy → lower threshold (more pixels sorted)
-		.map("energy", "pixelSort", "threshold", 0.55, 0.1, 0, 1, 1.2, 0.35);
+	audioKnob.setSource("s1"); // Roland S-1 USB audio; falls back to default mic if not found
+	// Sound → param links are editable live (♪ next to a param in E / S, list in A)
+	// and stored in localStorage: see public/audio/audioLinks.js. The three that
+	// used to be hardcoded here are its defaults.
+	window.audioLinks?.hookAudioKnob();
 
 	if (typeof debugPanel !== "undefined") {
 		debugPanel.init({
@@ -288,10 +285,12 @@ function setupAudioReactive() {
 		const hint = debugPanel.el?.querySelector(".debug-panel__hint");
 		if (title) title.textContent = "Audio";
 		if (hint) hint.textContent = "A";
+		window.audioLinksPanel?.mountAudioPanel(debugPanel.el);
 	}
 
 	if (typeof shaderEffectsPanel !== "undefined" && typeof shaderEffects !== "undefined") {
 		shaderEffectsPanel.init(shaderEffects);
+		window.audioLinksPanel?.hookEffectsPanel(shaderEffectsPanel);
 	}
 }
 
@@ -316,7 +315,8 @@ function setupMidiClockOsc() {
 function startPanelLoop() {
 	if (panelLoopId !== null) return;
 	const tick = () => {
-		if (typeof audioKnob !== "undefined") audioKnob.update();
+		if (typeof audioKnob !== "undefined") audioKnob.update(); // analysis + beat pulse
+		window.audioLinks?.update(); // sound → params
 		if (typeof debugPanel !== "undefined") debugPanel.update();
 		if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.update();
 		window.scenePanel?.update();

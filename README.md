@@ -70,6 +70,15 @@ All MIDI bindings live in one table, `public/midi/midiRouter.js` (same rules as 
 
 **Learn** — press **learn** next to a param in panel **E** (next knob) or the **MIDI** chip in panel **V** (next knob or key). It goes to the bank being edited; a knob learned in panel E replaces that knob's panel-M map in that bank. Scene bindings only fire while their scene is on screen.
 
+**Sound → params** — click **♪** next to a param in panel **E** (effects) or **S** (scenes) to drive it from the sound; its editor opens right under the param (click ♪ again to fold it). Every link is also listed in panel **A** (Audio → params), with:
+
+- **source**: energy, bass, mid, treble, volume, beat (+ subBass, lowMid, highMid, presence)
+- **output** min → max (**⇅** inverts: more sound → lower value)
+- **ignore below** (noise floor) / **full at** (lower = more sensitive), **threshold** (nothing moves before it), **curve** (>1 softens peaks, <1 punchier), **smooth** (glide)
+- a live meter: the sound level, the zone that counts, the threshold, and the value sent
+
+**Audio depth** (panel A and Perform in panel M, MIDI-learnable) scales how much the sound moves every linked param: 0 % leaves them at their output min. A linked param shows the live dot in E / S; click it to take manual control. Links live in `localStorage` `vjAudioLinks`; the three that were hardcoded in `sketch.js` are the defaults (**Reset to default links**). Code: `public/audio/audioLinks.js` (engine) + `audioLinksPanel.js` (UI). Tests: `npm test`.
+
 **USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **A** (audio) should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
 
 ## TouchDesigner OSC clock

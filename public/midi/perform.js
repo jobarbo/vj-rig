@@ -13,6 +13,7 @@
  *   preset1…7           recall / store a look
  *   bankLock, pickup    see midiRouter
  *   lookSave, lookClear, lookFollow, lookScenes   looks per S-1 pattern
+ *   audioDepth          0–1, how much the sound moves its linked params (audioLinks)
  *
  * A "look" = pass order + which effects are on + the scene. Param values are
  * left alone: the knobs stay in charge of those.
@@ -36,7 +37,7 @@
 	const fxEngine = () => g("shaderEffects");
 	const fxPanel = () => g("shaderEffectsPanel");
 
-	const SETTINGS = ["learnBank", "bankLock", "pickup", "latch", "lookFollow", "lookScenes"];
+	const SETTINGS = ["learnBank", "bankLock", "pickup", "latch", "lookFollow", "lookScenes", "audioDepth"];
 	const state = {
 		pattern: 1, // active mapping bank
 		s1Pattern: 1, // the S-1's pattern (Bank lock freezes `pattern`, not this)
@@ -48,6 +49,7 @@
 		presetSave: false,
 		lookFollow: true,
 		lookScenes: true,
+		audioDepth: 1,
 		lastTouched: null,
 		presetLast: 0,
 	};
@@ -87,10 +89,17 @@
 		}
 	}
 
+	// a knob on Audio depth sends dozens of values a second: write storage once it settles
+	let saveTimer = null;
+	function saveSoon() {
+		clearTimeout(saveTimer);
+		saveTimer = setTimeout(save, 300);
+	}
+
 	function set(key, value) {
 		if (state[key] === value) return;
 		state[key] = value;
-		if (SETTINGS.includes(key)) save();
+		if (SETTINGS.includes(key)) saveSoon();
 		notify();
 	}
 
@@ -228,6 +237,7 @@
 		{param: "lookClear", label: "Clear look (current pattern)", kind: "pulse", fire: () => lookClear()},
 		{param: "lookFollow", label: "Looks follow S-1 pattern", kind: "toggle"},
 		{param: "lookScenes", label: "Looks include the scene", kind: "toggle"},
+		{param: "audioDepth", label: "Audio depth (how much sound moves its params)", kind: "value"},
 	];
 
 	/** midiRouter target descriptor for {type: "rig", param}. */
@@ -235,6 +245,7 @@
 		const c = CONTROLS.find((x) => x.param === param);
 		if (!c) return null;
 		if (c.kind === "pulse") return {visible: true, pulse: true, fire: c.fire};
+		if (c.kind === "value") return {visible: true, get: () => state[param], set: (v) => set(param, Math.min(1, Math.max(0, Number(v) || 0)))};
 		return {visible: true, toggle: true, get: () => !!state[param], set: (v) => set(param, !!v)};
 	}
 
