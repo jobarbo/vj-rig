@@ -53,7 +53,7 @@ const DEBUG_CONFIG = {
 const MIDI_CLOCK_CONFIG = {
 	ENABLED: true,
 	WS_URL: "ws://localhost:3302",
-	SHOW_OVERLAY: true,
+	SHOW_OVERLAY: false,
 };
 
 const config = {
