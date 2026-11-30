@@ -274,6 +274,8 @@ function setupAudioReactive() {
 	// and stored in localStorage: see public/audio/audioLinks.js. The three that
 	// used to be hardcoded here are its defaults.
 	window.audioLinks?.hookAudioKnob();
+	// LFO → param mappings (∿ next to a param in E / S, panel O): public/lfo/lfos.js
+	window.lfos?.hookAudioKnob();
 
 	if (typeof debugPanel !== "undefined") {
 		debugPanel.init({
@@ -291,6 +293,7 @@ function setupAudioReactive() {
 	if (typeof shaderEffectsPanel !== "undefined" && typeof shaderEffects !== "undefined") {
 		shaderEffectsPanel.init(shaderEffects);
 		window.audioLinksPanel?.hookEffectsPanel(shaderEffectsPanel);
+		window.lfoPanel?.hookEffectsPanel(shaderEffectsPanel);
 	}
 }
 
@@ -317,6 +320,7 @@ function startPanelLoop() {
 	const tick = () => {
 		if (typeof audioKnob !== "undefined") audioKnob.update(); // analysis + beat pulse
 		window.audioLinks?.update(); // sound → params
+		window.lfos?.update(); // LFOs → params (after the sound: an LFO wins on a shared param)
 		if (typeof debugPanel !== "undefined") debugPanel.update();
 		if (typeof shaderEffectsPanel !== "undefined") shaderEffectsPanel.update();
 		window.scenePanel?.update();
@@ -445,7 +449,7 @@ async function draw() {
 	notifyFirstFrameReady();
 }
 
-// Overlay panels (A audio, E effects, M MIDI, S scenes, H help, C controls) all
+// Overlay panels (A audio, E effects, M MIDI, S scenes, O LFO, H help, C controls) all
 // sit at the top right, on top of each other: only one is open at a time.
 function overlayPanels() {
 	const list = [];
@@ -454,6 +458,7 @@ function overlayPanels() {
 	if (typeof shaderEffectsPanel !== "undefined") add(shaderEffectsPanel);
 	add(window.midiPanel);
 	add(window.scenePanel);
+	add(window.lfoPanel);
 	add(helpPanel);
 	const controls = document.getElementById("controls");
 	if (controls) {
@@ -501,6 +506,7 @@ const SHORTCUTS = [
 	{keys: ["s"], label: "S", text: "Scenes panel: scene params, MIDI learn", run: () => togglePanel(window.scenePanel)},
 	{keys: ["m"], label: "M", text: "MIDI panel: S-1 knobs & keys, Perform (banks, presets, looks)", run: () => togglePanel(window.midiPanel)},
 	{keys: ["a"], label: "A", text: "Audio panel: levels, beat, FPS", run: () => typeof debugPanel !== "undefined" && togglePanel(debugPanel)},
+	{keys: ["o"], label: "O", text: "LFO panel: oscillators and the params they drive (∿ in E / S maps one)", run: () => togglePanel(window.lfoPanel)},
 	{keys: ["l"], label: "L", text: "Loop countdown (shown in the audio panel)", run: () => toggleLoopCountdown()},
 	{keys: ["g"], label: "G", text: "Guides: symmetry debug", run: toggleSymmetryDebug},
 	{keys: ["c"], label: "C", text: "Download controls", run: toggleControls},

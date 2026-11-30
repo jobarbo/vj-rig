@@ -10,7 +10,8 @@
 		"td:export": "node ./touchdesigner/export.mjs",
 		"test:midi": "node --test scripts/test-midi-router.mjs",
 		"test:audio": "node --test scripts/test-audio-links.mjs",
-		"test": "node --test scripts/test-midi-router.mjs scripts/test-audio-links.mjs scripts/test-zoom-cleanup.mjs"
+		"test:lfo": "node --test scripts/test-lfos.mjs",
+		"test": "node --test scripts/test-midi-router.mjs scripts/test-audio-links.mjs scripts/test-zoom-cleanup.mjs scripts/test-lfos.mjs"
 	},
 	"dependencies": {
 		"dotenv": "^16.0.3",

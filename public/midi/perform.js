@@ -14,6 +14,7 @@
  *   bankLock, pickup    see midiRouter
  *   lookSave, lookClear, lookFollow, lookScenes   looks per S-1 pattern
  *   audioDepth          0–1, how much the sound moves its linked params (audioLinks)
+ *   lfoDepth            0–1, how much the LFOs move their params (lfo/lfos.js)
  *
  * A "look" = pass order + which effects are on + the scene. Param values are
  * left alone: the knobs stay in charge of those.
@@ -37,7 +38,7 @@
 	const fxEngine = () => g("shaderEffects");
 	const fxPanel = () => g("shaderEffectsPanel");
 
-	const SETTINGS = ["learnBank", "bankLock", "pickup", "latch", "lookFollow", "lookScenes", "audioDepth"];
+	const SETTINGS = ["learnBank", "bankLock", "pickup", "latch", "lookFollow", "lookScenes", "audioDepth", "lfoDepth"];
 	const state = {
 		pattern: 1, // active mapping bank
 		s1Pattern: 1, // the S-1's pattern (Bank lock freezes `pattern`, not this)
@@ -50,6 +51,7 @@
 		lookFollow: true,
 		lookScenes: true,
 		audioDepth: 1,
+		lfoDepth: 1,
 		lastTouched: null,
 		presetLast: 0,
 	};
@@ -238,6 +240,7 @@
 		{param: "lookFollow", label: "Looks follow S-1 pattern", kind: "toggle"},
 		{param: "lookScenes", label: "Looks include the scene", kind: "toggle"},
 		{param: "audioDepth", label: "Audio depth (how much sound moves its params)", kind: "value"},
+		{param: "lfoDepth", label: "LFO depth (how much the LFOs move their params)", kind: "value"},
 	];
 
 	/** midiRouter target descriptor for {type: "rig", param}. */

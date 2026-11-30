@@ -386,6 +386,10 @@ class ScenePanel {
 			if (scene && window.audioLinksPanel) {
 				meta.appendChild(window.audioLinksPanel.chip({type: "scene", scene, param: def.name}, {range: {min: def.min ?? 0, max: def.max ?? 1}, host: root}));
 			}
+			// ∿ map it to an LFO (lfo/lfoPanel.js)
+			if (scene && window.lfoPanel) {
+				meta.appendChild(window.lfoPanel.chip({type: "scene", scene, param: def.name}, {range: {min: def.min ?? 0, max: def.max ?? 1}, host: root}));
+			}
 			root.appendChild(meta);
 			root.appendChild(slider);
 		}

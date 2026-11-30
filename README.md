@@ -23,6 +23,7 @@ Optional seed: `http://localhost:3301/?seed=my-show-seed`
 | `S` | Scenes panel (scene params + MIDI learn) |
 | `M` | MIDI panel (S-1 knobs + keys, Perform: banks, presets, looks) |
 | `A` | Audio panel (levels, beat, FPS) |
+| `O` | LFO panel (oscillators and the params they drive) |
 | `L` | Loop countdown (in the audio panel) |
 | `G` | Guides: symmetry debug |
 | `C` | Toggle download controls |
@@ -78,6 +79,8 @@ All MIDI bindings live in one table, `public/midi/midiRouter.js` (same rules as 
 - a live meter: the sound level, the zone that counts, the threshold, and the value sent
 
 **Audio depth** (panel A and Perform in panel M, MIDI-learnable) scales how much the sound moves every linked param: 0 % leaves them at their output min. A linked param shows the live dot in E / S; click it to take manual control. Links live in `localStorage` `vjAudioLinks`; the three that were hardcoded in `sketch.js` are the defaults (**Reset to default links**). Code: `public/audio/audioLinks.js` (engine) + `audioLinksPanel.js` (UI). Tests: `npm test`.
+
+**LFOs → params** — click **∿** next to a param in panel **E** or **S** to map it to an LFO (the first one, created if needed); its editor opens under the param: which LFO, the range it sweeps (⇅ inverts), on/off. Panel **O** holds the oscillators themselves: shape (sine, triangle, saw ↗ / ↘, square, random S&H, smooth random), free rate in Hz or **sync** (one cycle every ¼ beat … 16 bars), phase, ↺ restart, with a live scope and the params each one drives. Synced LFOs follow the MIDI clock (`npm run osc:bridge`) while it runs, phase-locked to its ticks (Start realigns them on the downbeat), and the manual BPM otherwise. **LFO depth** (panel O and Perform in panel M, MIDI-learnable) scales every swing around the middle of its range. An LFO wins over a ♪ sound link on the same param; the live dot in E / S takes manual control as usual. Stored in `localStorage` `vjLfos`. Code: `public/lfo/lfos.js` (engine) + `lfoPanel.js` (UI). Tests: `npm run test:lfo`.
 
 **USB audio** — `audioKnob` prefers the S-1 USB interface (`setSource("s1")`). Panel **A** (audio) should show `receiving` when the S-1 is playing. Falls back to the default mic if the S-1 audio device isn’t found.
 
