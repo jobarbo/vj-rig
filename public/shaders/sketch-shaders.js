@@ -50,6 +50,7 @@ const VJ_SHADER_STACK = [
 	["pixelShift", false],
 	["pixelRing", false],
 	["dither", false],
+	["holes", false],
 	["zoom", false],
 	["chromatic", false],
 	["crtDisplay", false],

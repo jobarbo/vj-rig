@@ -68,7 +68,7 @@
 				chip.classList.add("is-learning");
 				chip.title = "Press an S-1 key or turn a knob (click to cancel)";
 			} else if (b) {
-				const name = b.kind === "cc" ? `CC${b.num}` : R.noteLabel(b.num).split(" ")[0];
+				const name = R.controlLabel(b);
 				chip.textContent = R.bankOf(b) === "global" ? name : `${name} · p${R.bankOf(b)}`;
 				chip.classList.add("is-bound");
 				chip.title = "Click to re-learn";

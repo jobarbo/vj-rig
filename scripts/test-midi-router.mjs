@@ -18,6 +18,8 @@ const CC = (cc, v, ch = 2) => [0xb0 | ch, cc, v];
 const ON = (n, vel = 100, ch = 2) => [0x90 | ch, n, vel];
 const OFF = (n, ch = 2) => [0x80 | ch, n, 0];
 const PC = (pattern) => [0xc0 | 15, pattern - 1];
+const POLY_AT = (n, v, ch = 2) => [0xa0 | ch, n, v];
+const CHAN_AT = (v, ch = 2) => [0xd0 | ch, v];
 
 /** Fresh fake browser with the rig's globals; `store` seeds localStorage. */
 function rig({store = {}, perform = false} = {}) {
@@ -527,4 +529,31 @@ test("bindings saved before the zoom cleanup follow the rename", () => {
 	});
 	assert.equal(r.midiRouter.list()[0].target.param, "zoomAmount");
 	assert.equal(r.stored("vjMidiRouter").bindings[0].target.param, "zoomAmount");
+});
+
+test("aftertouch: a knob learn takes poly / channel pressure, continuous, no pickup, own slot", () => {
+	const r = rig({perform: true});
+	r.midiLearn.startLearn("pixelSort", "threshold", null, {outMin: 0, outMax: 1});
+	r.send(POLY_AT(60, 64));
+	const b = r.midiRouter.list().find((x) => x.target.param === "threshold" && x.origin === "learn");
+	assert.equal(b.kind, "pressure");
+	assert.equal(b.num, 60);
+	assert.equal(r.midiRouter.controlLabel(b), "AT C4");
+	near(r.effectsConfig.pixelSort.threshold, 64 / 127);
+	r.effectsConfig.pixelSort.threshold = 0.9; // mouse: pressure still follows (no pickup)
+	r.send(POLY_AT(60, 10));
+	near(r.effectsConfig.pixelSort.threshold, 10 / 127);
+	r.send(POLY_AT(60, 0)); // released
+	near(r.effectsConfig.pixelSort.threshold, 0);
+	r.send(CC(60, 127)); // CC 60 is another control
+	near(r.effectsConfig.pixelSort.threshold, 0);
+
+	r.midiLearn.startLearn("chromatic", "amount", null, {outMin: 0, outMax: 2});
+	r.send(CHAN_AT(127));
+	const c = r.midiRouter.list().find((x) => x.target.effect === "chromatic" && x.origin === "learn");
+	assert.equal(c.kind, "pressure");
+	assert.equal(r.midiRouter.controlLabel(c), "AT");
+	near(r.effectsConfig.chromatic.amount, 2);
+	r.send(CHAN_AT(0));
+	near(r.effectsConfig.chromatic.amount, 0);
 });

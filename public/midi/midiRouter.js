@@ -3,7 +3,10 @@
  * midi/cc_map + midi_exec).
  *
  * Every binding is one row:
- *   {chan, kind: "cc"|"note", num, target, bank, range?, live?, smooth?, mode?, origin}
+ *   {chan, kind: "cc"|"note"|"pressure", num, target, bank, range?, live?, smooth?, mode?, origin}
+ *   pressure  aftertouch: poly (0xA0, num = note) or channel (0xD0, num = 128).
+ *             Continuous like a knob, without pickup (it always starts from 0).
+ *             A learn that accepts "cc" also accepts it.
  *   target  {type: "fx", effect, param, index?}   shader effect param ("enabled" = on/off)
  *           {type: "scene", scene, param}          scene param, only while that scene is on screen
  *           {type: "rig", param}                   Perform control (vjPerform: move, presets, looks…)
@@ -111,7 +114,9 @@
 	const lastKnob = new Map();
 	/** @type {null | {target: object|null, kinds: string[], range?: object, origin: string, live?: boolean, capture?: boolean, cb?: Function}} */
 	let learn = null;
-	const activity = {cc: null, value7: 0, ccAt: 0, chan: null, note: null, noteOn: false, noteAt: 0};
+	const activity = {cc: null, value7: 0, ccAt: 0, chan: null, note: null, noteOn: false, noteAt: 0, pressure: null, pressure7: 0, pressureAt: 0};
+	const seenPressure = new Set();
+	const CHANNEL_PRESSURE = 128; // `num` of a channel-aftertouch binding (poly AT uses the note)
 	const device = {name: null, inputs: 0};
 
 	function notify() {
@@ -122,6 +127,13 @@
 				console.warn("[midiRouter] listener error:", err);
 			}
 		}
+	}
+
+	/** "CC74", "C3" (key), "AT C3" (poly aftertouch), "AT" (channel aftertouch). */
+	function controlLabel(b) {
+		if (b.kind === "cc") return `CC${b.num}`;
+		if (b.kind === "pressure") return b.num === CHANNEL_PRESSURE ? "AT" : `AT ${noteLabel(b.num).split(" ")[0]}`;
+		return noteLabel(b.num).split(" ")[0];
 	}
 
 	function noteLabel(note) {
@@ -303,7 +315,7 @@
 		}
 		for (const b of bindings) {
 			if (b.target.type !== "fx" || b.target.param === "enabled") continue;
-			const label = `MIDI ${b.kind === "cc" ? "CC" + b.num : "key " + b.num}${bankOf(b) === "global" ? "" : " · p" + bankOf(b)}`;
+			const label = `MIDI ${b.kind === "note" ? "key " + b.num : controlLabel(b)}${bankOf(b) === "global" ? "" : " · p" + bankOf(b)}`;
 			lc.register(b.target.effect, b.target.param, label);
 		}
 	}
@@ -519,7 +531,7 @@
 			entry.live = l.live ?? !l.range;
 		}
 		const b = add(entry);
-		console.log(`[midiRouter] ${targetKey(t)} ← ${kind === "cc" ? "CC " + num : "key " + noteLabel(num)} (ch ${chan + 1}, ${bankOf(b)})`);
+		console.log(`[midiRouter] ${targetKey(t)} ← ${kind === "note" ? "key " + noteLabel(num) : controlLabel(b)} (ch ${chan + 1}, ${bankOf(b)})`);
 		l.cb?.(b);
 		return b;
 	}
@@ -587,10 +599,23 @@
 			return;
 		}
 		const isNote = type === 0x90 || type === 0x80;
-		if (!isNote && type !== 0xb0) return;
-		const num = data[1];
+		const isPressure = type === 0xa0 || type === 0xd0;
+		if (!isNote && !isPressure && type !== 0xb0) return;
+		const num = type === 0xd0 ? CHANNEL_PRESSURE : data[1];
 		let v;
-		if (isNote) {
+		if (isPressure) {
+			const v7 = type === 0xd0 ? data[1] : data[2];
+			v = v7 / 127;
+			activity.pressure = num;
+			activity.pressure7 = v7;
+			activity.chan = chan;
+			activity.pressureAt = performance.now();
+			// once per control: tells what a pressure pad really sends (poly vs channel AT)
+			if (!seenPressure.has(`${chan}:${num}`)) {
+				seenPressure.add(`${chan}:${num}`);
+				console.log(`[midiRouter] aftertouch ${type === 0xd0 ? "channel" : "poly " + noteLabel(num)} on ch ${chan + 1} — learnable like a knob`);
+			}
+		} else if (isNote) {
 			const on = type === 0x90 && data[2] > 0;
 			activity.note = num;
 			activity.noteOn = on;
@@ -610,24 +635,25 @@
 			activity.chan = chan;
 			activity.ccAt = performance.now();
 		}
-		const kind = isNote ? "note" : "cc";
+		const kind = isPressure ? "pressure" : isNote ? "note" : "cc";
+		const knobKey = isPressure ? `at${chan}:${num}` : `${chan}:${num}`; // poly AT 60 ≠ CC 60
 
-		if (learn && learn.kinds.includes(kind)) {
+		if (learn && (learn.kinds.includes(kind) || (kind === "pressure" && learn.kinds.includes("cc")))) {
 			const b = bindLearned(chan, kind, num);
 			if (!b) return;
 			const d = describe(b);
 			if (d?.pulse) return notify(); // learning Preset 3 shouldn't also fire it
-			if (d?.visible && kind === "cc") {
+			if (d?.visible && kind !== "note") {
 				// the knob just learned owns its param: it follows right away
 				if (!d.toggle) d.set(toValue(rangeFor(b), v));
 				else d.set(v >= 0.5);
 				own(b, d);
-				lastKnob.set(`${chan}:${num}`, v);
+				lastKnob.set(knobKey, v);
 				return notify();
 			}
 		}
 
-		const pv = lastKnob.get(`${chan}:${num}`);
+		const pv = lastKnob.get(knobKey);
 		const latch = !!perform()?.state.latch;
 		for (const b of activeRows(chan, kind, num)) {
 			const d = describe(b);
@@ -636,13 +662,13 @@
 				if (kind === "note" || (v >= 0.5 && (pv == null || pv < 0.5))) d.fire();
 				continue;
 			}
-			if (kind === "cc") {
+			if (kind !== "note") {
 				if (d.toggle) {
 					d.set(v >= 0.5);
 					touched(d);
 					continue;
 				}
-				if (!picked(b, d, v)) continue;
+				if (kind === "cc" && !picked(b, d, v)) continue;
 				touched(d);
 				d.set(toValue(rangeFor(b), v));
 				own(b, d);
@@ -661,7 +687,7 @@
 			held.set(k, list);
 			d.set(value);
 		}
-		if (kind === "cc") lastKnob.set(`${chan}:${num}`, v);
+		if (kind !== "note") lastKnob.set(knobKey, v);
 		notify();
 	}
 
@@ -738,6 +764,7 @@
 		},
 		startLearn,
 		cancelLearn,
+		controlLabel,
 		get learning() {
 			return learn;
 		},
