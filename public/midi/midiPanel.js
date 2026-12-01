@@ -53,16 +53,18 @@
 		}
 
 		/** MIDI chip for a rig control: learn / re-learn, × unbinds (Learn bank, else global). */
-		_rigChip(param) {
+		/** MIDI learn chip for a rig control, or any midiRouter `target` (e.g. {type: "lfo", lfo, param}). */
+		_rigChip(param, target = {type: "rig", param}) {
 			const R = window.midiRouter;
+			const key = R.targetKey(target);
 			const wrap = document.createElement("span");
 			wrap.className = "midi-panel__chip-wrap";
 			const chip = document.createElement("button");
 			chip.type = "button";
 			chip.className = "midi-panel__chip";
-			const mine = R.list((b) => b.target.type === "rig" && b.target.param === param);
+			const mine = R.list((b) => R.targetKey(b.target) === key);
 			const b = mine.find((x) => R.bankOf(x) === R.learnBank()) || mine.find((x) => R.bankOf(x) === "global");
-			const learning = R.learning?.target?.type === "rig" && R.learning.target.param === param;
+			const learning = !!R.learning?.target && R.targetKey(R.learning.target) === key;
 			if (learning) {
 				chip.textContent = "…";
 				chip.classList.add("is-learning");
@@ -79,7 +81,7 @@
 			chip.addEventListener("click", (e) => {
 				e.stopPropagation();
 				if (learning) R.cancelLearn();
-				else R.startLearn({type: "rig", param}, {kinds: ["cc", "note"]});
+				else R.startLearn(target, {kinds: ["cc", "note"]});
 			});
 			wrap.appendChild(chip);
 			if (b && !learning) {

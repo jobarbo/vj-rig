@@ -10,6 +10,7 @@
  *   target  {type: "fx", effect, param, index?}   shader effect param ("enabled" = on/off)
  *           {type: "scene", scene, param}          scene param, only while that scene is on screen
  *           {type: "rig", param}                   Perform control (vjPerform: move, presets, looks…)
+ *           {type: "lfo", lfo, param}              an LFO's rate / on-off (lfo/lfos.js describe())
  *   bank    "global" or an S-1 pattern number "1".."64"
  *   origin  "s1" (panel M knob), "note" (panel M / panel E key), "learn"
  *
@@ -156,6 +157,7 @@
 		if (!t) return "";
 		if (t.type === "fx") return `fx:${t.effect}.${t.param}${t.index == null ? "" : "." + t.index}`;
 		if (t.type === "scene") return `scene:${t.scene}.${t.param}`;
+		if (t.type === "lfo") return `lfo:${t.lfo}.${t.param}`;
 		return `rig:${t.param}`;
 	}
 	const bankOf = (b) => b.bank || "global";
@@ -469,6 +471,7 @@
 				set: (v) => window.sceneParams?.set(t.param, v),
 			};
 		}
+		if (t.type === "lfo") return window.lfos?.describe(t) || null;
 		return perform()?.describe(t.param) || null;
 	}
 
@@ -548,7 +551,8 @@
 			perform()?.setStatus("pickup", "");
 			return true;
 		}
-		const name = b.target.type === "fx" ? `${b.target.effect}.${b.target.param}` : b.target.param;
+		const name =
+			b.target.type === "fx" ? `${b.target.effect}.${b.target.param}` : b.target.type === "lfo" ? `${window.lfos?.get(b.target.lfo)?.name || "LFO"}.${b.target.param}` : b.target.param;
 		perform()?.setStatus("pickup", `${name}: turn ${t > v ? "up" : "down"} to ${Math.round(t * 100)}%`);
 		return false;
 	}

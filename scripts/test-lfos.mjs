@@ -189,3 +189,47 @@ test("persisted, removing an LFO removes its routes, panels see the mapping", ()
 	assert.equal(again.lfos.routes().length, 0);
 	assert.equal(again.stored("vjLfos").routes.length, 0);
 });
+
+test("MIDI: a knob sweeps the speed (log Hz, or synced cycle steps), a key flips on/off", () => {
+	const r = rig();
+	const l = r.lfos.addLfo({rate: 1});
+	const rate = r.lfos.describe({type: "lfo", lfo: l.id, param: "rate"});
+	rate.set(0);
+	near(r.lfos.get(l.id).rate, r.lfos.RATE_MIN);
+	rate.set(1);
+	near(r.lfos.get(l.id).rate, r.lfos.RATE_MAX, 1e-9);
+	rate.set(0.5);
+	near(r.lfos.get(l.id).rate, Math.sqrt(r.lfos.RATE_MIN * r.lfos.RATE_MAX), 1e-9);
+	near(rate.get(), 0.5); // pickup reads the same scale back
+	// synced: knob up = shorter cycle
+	r.lfos.patchLfo(l.id, {sync: true});
+	rate.set(1);
+	assert.equal(r.lfos.get(l.id).beats, r.lfos.BEATS[0]);
+	rate.set(0);
+	assert.equal(r.lfos.get(l.id).beats, r.lfos.BEATS.at(-1));
+	near(rate.get(), 0);
+
+	const on = r.lfos.describe({type: "lfo", lfo: l.id, param: "enabled"});
+	assert.equal(on.toggle, true);
+	on.set(false);
+	assert.equal(r.lfos.get(l.id).enabled, false);
+	assert.equal(on.get(), false);
+	assert.equal(r.lfos.describe({type: "lfo", lfo: 999, param: "rate"}), null);
+	assert.equal(r.lfos.describe({type: "lfo", lfo: l.id, param: "nope"}), null);
+});
+
+test("deleting an LFO drops its MIDI bindings, not the others", () => {
+	const r = rig();
+	const a = r.lfos.addLfo();
+	const b = r.lfos.addLfo();
+	let bindings = [
+		{target: {type: "lfo", lfo: a.id, param: "rate"}},
+		{target: {type: "lfo", lfo: b.id, param: "rate"}},
+		{target: {type: "rig", param: "lfoDepth"}},
+	];
+	r.midiRouter = {remove: (pred) => (bindings = bindings.filter((x) => !pred(x)))};
+	r.lfos.removeLfo(a.id);
+	assert.deepEqual(bindings.map((x) => x.target.lfo ?? x.target.param), [b.id, "lfoDepth"]);
+	r.lfos.clearAll();
+	assert.deepEqual(bindings.map((x) => x.target.param), ["lfoDepth"]);
+});

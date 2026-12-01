@@ -23,6 +23,11 @@
  * Panels E / S: the live dot shows the LFO and "take control" (audioKnob.overrides)
  * pauses the route — see hookAudioKnob().
  *
+ * MIDI   midiRouter target {type: "lfo", lfo, param} (see describe()):
+ *          rate     a knob sweeps 0.01–20 Hz on a log scale, or for a synced LFO
+ *                   steps through BEATS (knob up = shorter cycle = faster)
+ *          enabled  on / off (a key holds it, or flips it with latch)
+ *
  * Stored in localStorage "vjLfos". UI: lfoPanel.js (panel O, ∿ chips in E / S).
  */
 (function () {
@@ -289,6 +294,7 @@
 		routes = routes.filter((r) => r.lfo !== id);
 		live.delete(id);
 		if (lfos.length !== before) {
+			unbindMidi((t) => Number(t.lfo) === id);
 			save();
 			notify();
 		}
@@ -348,6 +354,41 @@
 		}
 	}
 
+	// ── MIDI (midiRouter target {type: "lfo", lfo, param}) ──
+	const logRange = Math.log(RATE_MAX / RATE_MIN);
+	/** 0..1 knob position ↔ the LFO's speed (rate in Hz, or cycle length when synced). */
+	function speedNorm(l) {
+		if (l.sync) return (BEATS.length - 1 - BEATS.indexOf(l.beats)) / (BEATS.length - 1);
+		return Math.log(l.rate / RATE_MIN) / logRange;
+	}
+	function speedPatch(l, v) {
+		const t = clamp01(Number(v) || 0);
+		if (l.sync) return {beats: BEATS[BEATS.length - 1 - Math.round(t * (BEATS.length - 1))]};
+		return {rate: RATE_MIN * Math.exp(t * logRange)};
+	}
+
+	/** midiRouter target descriptor: {visible, toggle?, get(), set(v)} (values 0..1), or null. */
+	function describe(t) {
+		const l0 = lfos.find((x) => x.id === Number(t?.lfo));
+		if (!l0) return null;
+		const cur = () => lfos.find((x) => x.id === l0.id);
+		if (t.param === "rate") {
+			return {
+				visible: true,
+				get: () => (cur() ? speedNorm(cur()) : 0),
+				set: (v) => cur() && patchLfo(l0.id, speedPatch(cur(), v)),
+			};
+		}
+		if (t.param === "enabled") {
+			return {visible: true, toggle: true, get: () => !!cur()?.enabled, set: (on) => cur() && patchLfo(l0.id, {enabled: !!on})};
+		}
+		return null;
+	}
+
+	function unbindMidi(pred) {
+		window.midiRouter?.remove((b) => b.target?.type === "lfo" && pred(b.target));
+	}
+
 	function setBpm(bpm) {
 		const v = Math.min(300, Math.max(20, num(bpm, settings.bpm)));
 		if (v === settings.bpm) return;
@@ -383,11 +424,13 @@
 		update,
 		shapeAt,
 		hookAudioKnob,
+		describe,
 		targetKey,
 		live,
 		load,
 		save,
 		clearAll() {
+			unbindMidi(() => true);
 			lfos = [];
 			routes = [];
 			live.clear();

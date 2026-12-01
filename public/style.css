@@ -1971,3 +1971,19 @@ canvas.p5Canvas.is-smooth {
 .lfo-card [hidden] {
 	display: none;
 }
+
+.lfo-card__midi-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.lfo-card__midi-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.lfo-card__midi-label {
+	opacity: 0.7;
+}

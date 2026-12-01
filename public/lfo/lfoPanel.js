@@ -5,6 +5,8 @@
  *             tempo sync (cycle length in beats), phase, ↺ restart; under each
  *             one the params it drives (range, ⇅ invert, on/off, ×).
  *             Top: tempo (MIDI clock or manual BPM) and LFO depth (MIDI-learnable).
+ *             Per LFO: MIDI learn for its speed (knob) and on/off (key), and
+ *             "+ map a param…" listing the scene's params and every effect's.
  *   ∿ chip    next to each param in panel E (injected, the panel lives in the
  *             shared library) and panel S. Click: map the param to an LFO and
  *             open its route editor right under the param; click again to fold.
@@ -51,6 +53,13 @@
 	const toRate = (s) => L().RATE_MIN * Math.pow(L().RATE_MAX / L().RATE_MIN, s / 1000);
 	const toSlider = (hz) => Math.round((1000 * Math.log(hz / L().RATE_MIN)) / Math.log(L().RATE_MAX / L().RATE_MIN));
 	const rateLabel = (hz) => (hz >= 1 ? `${hz.toFixed(2)} Hz` : `${(1 / hz).toFixed(1)} s`);
+
+	/** Show the model's value in a control, unless the user is on it. */
+	function sync(input, value) {
+		if (document.activeElement === input) return;
+		if (input.type === "checkbox") input.checked = !!value;
+		else if (input.value !== String(value)) input.value = String(value);
+	}
 
 	function make(tag, cls, text) {
 		const el = document.createElement(tag);
@@ -147,7 +156,7 @@
 		const head = make("div", "audio-link__head");
 		if (showTarget) head.appendChild(make("span", "lfo-route__target", `→ ${describeTarget(r.target)}`));
 		else {
-			const sel = stop(make("select", "midi-panel__select audio-link__feature"));
+			const sel = stop(make("select", "midi-panel__select audio-link__feature lfo-route__lfo"));
 			sel.title = "Which LFO drives this param";
 			for (const l of L().list()) {
 				const o = make("option", null, `∿ ${l.name}`);
@@ -170,7 +179,8 @@
 			});
 			head.appendChild(sel);
 		}
-		head.appendChild(checkbox("on", r.enabled, "Pause / resume this mapping", (on) => set({enabled: on})));
+		const on = checkbox("on", r.enabled, "Pause / resume this mapping", (on) => set({enabled: on}));
+		head.appendChild(on);
 		const outMin = stop(make("input", "shader-effects-panel__number audio-link__num"));
 		const outMax = stop(make("input", "shader-effects-panel__number audio-link__num"));
 		head.appendChild(
@@ -219,6 +229,11 @@
 		watch(root, () => {
 			const cur = route();
 			if (!cur) return;
+			sync(on.querySelector("input"), cur.enabled);
+			if (document.activeElement !== outMin) outMin.value = fmt(cur.outMin);
+			if (document.activeElement !== outMax) outMax.value = fmt(cur.outMax);
+			const sel = head.querySelector(".lfo-route__lfo");
+			if (sel && sel.querySelector(`option[value="${cur.lfo}"]`)) sync(sel, cur.lfo);
 			const lv = L().live.get(id);
 			const l = L().get(cur.lfo);
 			level.style.width = pct(lv?.value ?? 0);
@@ -237,6 +252,116 @@
 		return root;
 	}
 
+	// ── "+ param" menu: map any param from panel O (same ranges as the E / S sliders) ──
+	const fxPanel = () => (typeof shaderEffectsPanel !== "undefined" ? shaderEffectsPanel : null);
+	const fxEngine = () => (typeof shaderEffects !== "undefined" ? shaderEffects : null);
+
+	/** Slider range of an fx param: its slider in E if built, else the same guess E makes. */
+	function fxRange(t, value) {
+		const esc = (s) => (window.CSS?.escape ? CSS.escape(String(s)) : String(s));
+		let sel = `input[type="range"].shader-effects-panel__slider[data-effect="${esc(t.effect)}"][data-param="${esc(t.param)}"]`;
+		sel += t.index == null ? ":not([data-index])" : `[data-index="${t.index}"]`;
+		const el = document.querySelector(sel);
+		if (el && Number.isFinite(Number.parseFloat(el.min))) return {min: Number(el.min), max: Number(el.max)};
+		const g = fxPanel()?._guessRange?.(t.param, value);
+		if (g && Number.isFinite(g.min) && Number.isFinite(g.max)) return {min: g.min, max: g.max};
+		const r = window.midiRouter?.resolveFxRange?.(t.effect, t.param);
+		return r ? {min: r.outMin, max: r.outMax} : {min: 0, max: 1};
+	}
+
+	/** Every mappable param right now: [{group, label, target, range}] — the scene's, then effects (on first). */
+	function mappable() {
+		const out = [];
+		const scene = window.sceneHost?.currentId;
+		if (scene) {
+			for (const def of window.sceneParams?.defs?.() || []) {
+				if (def.type === "bool") continue;
+				out.push({group: `scene · ${scene}`, label: def.name, target: {type: "scene", scene, param: def.name}, range: {min: def.min ?? 0, max: def.max ?? 1}});
+			}
+		}
+		const cfg = fxEngine()?.effectsConfig || {};
+		const sp = fxPanel();
+		const names = Object.keys(cfg).sort((a, b) => !!cfg[b].enabled - !!cfg[a].enabled);
+		for (const effect of names) {
+			const group = `${effect}${cfg[effect].enabled ? "" : " (off)"}`;
+			const params = sp?._editableParams ? sp._editableParams(cfg[effect]) : Object.entries(cfg[effect]).filter(([k, v]) => k !== "enabled" && typeof v === "number").map(([key, value]) => ({key, value}));
+			for (const {key, value} of params) {
+				if (sp?._isBoolParam?.(key)) continue;
+				if (Array.isArray(value)) {
+					value.forEach((comp, index) => {
+						const target = {type: "fx", effect, param: key, index};
+						out.push({group, label: `${key}[${index}]`, target, range: () => fxRange(target, comp)});
+					});
+				} else {
+					const target = {type: "fx", effect, param: key};
+					out.push({group, label: key, target, range: () => fxRange(target, value)});
+				}
+			}
+		}
+		return out;
+	}
+
+	/** "+ param" select of one LFO card. Options are listed when it's opened (effects / scene change). */
+	function picker(lfoId) {
+		const row = make("div", "audio-link__row lfo-card__picker");
+		const sel = stop(make("select", "midi-panel__select audio-link__feature"));
+		sel.title = "Map a param to this LFO (a param already on another LFO moves here)";
+		let items = [];
+		const fill = () => {
+			items = mappable();
+			sel.innerHTML = "";
+			const first = make("option", null, "+ map a param…");
+			first.value = "";
+			sel.appendChild(first);
+			const groups = new Map();
+			items.forEach((it, i) => {
+				if (!groups.has(it.group)) {
+					const og = make("optgroup");
+					og.label = it.group;
+					groups.set(it.group, og);
+					sel.appendChild(og);
+				}
+				const r = L().find(it.target);
+				const l = r && L().get(r.lfo);
+				const o = make("option", null, l ? `${it.label}  (∿ ${l.name})` : it.label);
+				o.value = String(i);
+				o.disabled = r?.lfo === lfoId;
+				groups.get(it.group).appendChild(o);
+			});
+		};
+		fill();
+		// refresh on open (pointer, or keyboard focus) so the list matches the effects on screen now
+		sel.addEventListener("pointerdown", fill);
+		sel.addEventListener("focus", fill);
+		sel.addEventListener("change", () => {
+			const it = items[Number(sel.value)];
+			sel.value = "";
+			sel.blur();
+			if (!it) return;
+			const existing = L().find(it.target);
+			if (existing) L().patchRoute(existing.id, {lfo: lfoId});
+			else L().addRoute(it.target, {lfo: lfoId, range: typeof it.range === "function" ? it.range() : it.range});
+		});
+		row.append(make("span", "audio-link__label", "map"), sel);
+		return row;
+	}
+
+	const midiChipRenders = new Set();
+	let midiSig = "";
+	function hookMidi() {
+		if (hookMidi.done || !window.midiRouter) return;
+		hookMidi.done = true;
+		window.midiRouter.onChange(() => {
+			const R = window.midiRouter;
+			const sig =
+				JSON.stringify(R.list((b) => b.target.type === "lfo").map((b) => [b.target.lfo, b.target.param, b.kind, b.num, b.bank])) +
+				(R.learning?.target ? R.targetKey(R.learning.target) : "");
+			if (sig === midiSig) return;
+			midiSig = sig;
+			for (const m of [...midiChipRenders]) (m.node.isConnected ? m.render() : midiChipRenders.delete(m));
+		});
+	}
+
 	/** One LFO card in panel O. */
 	function lfoCard(id) {
 		const lfo = () => L().get(id);
@@ -252,9 +377,10 @@
 		name.title = "Name";
 		name.addEventListener("change", () => set({name: name.value.trim() || l.name}));
 		name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
+		const on = checkbox("on", l.enabled, "Run / stop this LFO (its params stay where they are)", (v) => set({enabled: v}));
 		head.append(
 			name,
-			checkbox("on", l.enabled, "Run / stop this LFO (its params stay where they are)", (on) => set({enabled: on})),
+			on,
 			scope(id),
 			button("↺", "Restart the cycle now (free-running only: a clock-synced LFO follows the clock)", () => L().resetPhase(id)),
 			button(
@@ -277,8 +403,8 @@
 		}
 		shape.value = l.shape;
 		shape.addEventListener("change", () => set({shape: shape.value}));
-		const sync = checkbox("sync", l.sync, "Follow the tempo (MIDI clock, or the manual BPM above)", (on) => set({sync: on}));
-		shapeRow.append(make("span", "audio-link__label", "shape"), shape, sync);
+		const sync_ = checkbox("sync", l.sync, "Follow the tempo (MIDI clock, or the manual BPM above)", (on) => set({sync: on}));
+		shapeRow.append(make("span", "audio-link__label", "shape"), shape, sync_);
 
 		const beatsRow = make("div", "audio-link__row");
 		const beats = stop(make("select", "midi-panel__select audio-link__feature"));
@@ -298,19 +424,57 @@
 		const phase = sliderRow("phase", {min: 0, max: 1, step: 0.01, value: l.phase, format: (v) => `${Math.round(v * 360)}°`, title: "Shift the cycle: two LFOs at 0° and 180° move in opposition"}, (v) =>
 			set({phase: v}),
 		);
+		// MIDI (rate knob, on/off key) and the other editors change the LFO: follow it in place
+		const midi = make("div", "audio-link__row lfo-card__midi");
+		midi.title = "Learn an S-1 knob for the speed, a key for on / off";
+		const midiSlot = make("span", "lfo-card__midi-chips");
+		midi.append(make("span", "audio-link__label", "midi"), midiSlot);
+		const renderMidi = () => {
+			midiSlot.innerHTML = "";
+			const mp = window.midiPanel;
+			if (!mp?._rigChip || !window.midiRouter) return midiSlot.append(make("span", "audio-link__readout", "MIDI panel not loaded"));
+			for (const [param, label] of [
+				["rate", "speed"],
+				["enabled", "on/off"],
+			]) {
+				const w = make("span", "lfo-card__midi-chip");
+				w.append(make("span", "lfo-card__midi-label", label), mp._rigChip(param, {type: "lfo", lfo: id, param}));
+				midiSlot.appendChild(w);
+			}
+		};
+		renderMidi();
+		midiChipRenders.add({node: midi, render: renderMidi});
+
 		const showMode = () => {
 			beatsRow.hidden = !lfo()?.sync;
 			rate.row.hidden = !!lfo()?.sync;
 		};
-		sync.querySelector("input").addEventListener("change", showMode);
 		showMode();
+		watch(card, () => {
+			const cur = lfo();
+			if (!cur) return;
+			if (document.activeElement !== name && name.value !== cur.name) name.value = cur.name;
+			sync(on.querySelector("input"), cur.enabled);
+			sync(shape, cur.shape);
+			sync(sync_.querySelector("input"), cur.sync);
+			sync(beats, cur.beats);
+			if (document.activeElement !== rate.input) {
+				rate.input.value = String(toSlider(cur.rate));
+				rate.out.textContent = rateLabel(cur.rate);
+			}
+			if (document.activeElement !== phase.input) {
+				phase.input.value = String(cur.phase);
+				phase.out.textContent = `${Math.round(cur.phase * 360)}°`;
+			}
+			showMode();
+		});
 
 		const routes = make("div", "lfo-card__routes");
 		const mine = L().routes(id);
-		if (!mine.length) routes.appendChild(make("div", "audio-links__empty", "Not mapped yet: click ∿ next to a param in E (effects) or S (scenes)."));
+		if (!mine.length) routes.appendChild(make("div", "audio-links__empty", "Not mapped yet: pick a param above, or click ∿ next to one in E / S."));
 		for (const r of mine) routes.appendChild(routeEditor(r.id, {showTarget: true}));
 
-		card.append(head, shapeRow, beatsRow, rate.row, phase.row, routes);
+		card.append(head, shapeRow, beatsRow, rate.row, phase.row, midi, picker(id), routes);
 		return card;
 	}
 
@@ -391,7 +555,7 @@
 			window.midiRouter?.onChange(() => {
 				const key =
 					JSON.stringify(window.midiRouter.list((b) => b.target.type === "rig" && b.target.param === "lfoDepth").map((b) => [b.kind, b.num, b.bank])) +
-					(window.midiRouter.learning?.target?.param || "");
+					(window.midiRouter.learning?.target ? window.midiRouter.targetKey(window.midiRouter.learning.target) : "");
 				if (key !== chipSlot._key) {
 					chipSlot._key = key;
 					renderChipSlot();
@@ -405,12 +569,17 @@
 		},
 		_render() {
 			if (!this._list) return;
+			// values are followed in place by each card; rebuild only when the structure changes
+			const sig = JSON.stringify([L().list().map((l) => [l.id, l.name]), L().routes().map((r) => [r.id, r.lfo])]);
+			if (sig === this._sig && !this._dirty) return;
 			if (this.el.contains(document.activeElement) && document.activeElement !== document.body) {
 				// typing / dragging in a card: don't rebuild under the cursor
 				this._dirty = true;
 				return;
 			}
 			this._dirty = false;
+			this._sig = sig;
+			hookMidi();
 			const scroll = this._list.scrollTop;
 			this._list.innerHTML = "";
 			const all = L().list();

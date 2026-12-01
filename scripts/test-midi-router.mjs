@@ -557,3 +557,31 @@ test("aftertouch: a knob learn takes poly / channel pressure, continuous, no pic
 	r.send(CHAN_AT(0));
 	near(r.effectsConfig.chromatic.amount, 0);
 });
+
+// ── LFOs (lfo/lfos.js): {type: "lfo", lfo, param} targets ──────────────────
+
+test("LFO targets: learn a knob on an LFO's speed and a key on its on/off", () => {
+	const r = rig({perform: true});
+	vm.runInContext(src("lfo/lfos.js"), r);
+	const l = r.lfos.addLfo({rate: 1});
+	r.midiRouter.startLearn({type: "lfo", lfo: l.id, param: "rate"});
+	r.send([0xb0 | 2, 40, 127]); // learned knob follows right away: top = fastest
+	near(r.lfos.get(l.id).rate, r.lfos.RATE_MAX);
+	r.send([0xb0 | 2, 40, 0]);
+	near(r.lfos.get(l.id).rate, r.lfos.RATE_MIN);
+	assert.equal(plain(r.midiRouter.list((b) => b.target.type === "lfo"))[0].target.lfo, l.id);
+	assert.equal(r.midiRouter.targetKey({type: "lfo", lfo: l.id, param: "rate"}), `lfo:${l.id}.rate`);
+
+	r.midiRouter.startLearn({type: "lfo", lfo: l.id, param: "enabled"});
+	r.send([0x90 | 2, 60, 100]); // learn press
+	r.send([0x80 | 2, 60, 0]);
+	r.lfos.patchLfo(l.id, {enabled: false});
+	r.send([0x90 | 2, 60, 100]); // held: on
+	assert.equal(r.lfos.get(l.id).enabled, true);
+	r.send([0x80 | 2, 60, 0]); // released: back to off
+	assert.equal(r.lfos.get(l.id).enabled, false);
+
+	// the LFO goes, its bindings go
+	r.lfos.removeLfo(l.id);
+	assert.equal(r.midiRouter.list((b) => b.target.type === "lfo").length, 0);
+});
