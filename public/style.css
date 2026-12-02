@@ -1987,3 +1987,19 @@ canvas.p5Canvas.is-smooth {
 .lfo-card__midi-label {
 	opacity: 0.7;
 }
+
+/* ── No system scrollbars in the overlay panels (E, S, M, O, H, A): they still
+   scroll with the wheel / trackpad / keyboard, the bar just isn't drawn ── */
+.shader-effects-panel,
+.shader-effects-panel *,
+.debug-panel,
+.debug-panel * {
+	scrollbar-width: none; /* Firefox, Chrome 121+ */
+}
+
+.shader-effects-panel::-webkit-scrollbar,
+.shader-effects-panel *::-webkit-scrollbar,
+.debug-panel::-webkit-scrollbar,
+.debug-panel *::-webkit-scrollbar {
+	display: none; /* Safari, older Chrome */
+}
