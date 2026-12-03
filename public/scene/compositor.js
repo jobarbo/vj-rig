@@ -3,8 +3,9 @@
 // This is the ONLY point of contact between the scene system and the rig.
 // Whatever lands in mainCanvas gets the whole 19-shader post chain for free.
 //
-// Two slots exist from day one so an A/B crossfade is later just a matter of
-// tweening `mix` — no structural change.
+// Two slots: A (0) and B (1). sceneHost crossfades a scene switch by tweening
+// `mix` 0 → 1: A stays fully drawn and B is laid over it at `mix`, so the
+// picture never dips toward the background mid-fade.
 
 /**
  * Letterbox math. Returns the destination rect for a sw x sh source drawn into
@@ -58,7 +59,8 @@ export class Compositor {
 		const dw = target.width;
 		const dh = target.height;
 		const density = typeof target.pixelDensity === "function" ? target.pixelDensity() : 1;
-		const mixAlpha = [1 - this.mix, this.mix];
+		// A full under B at `mix` (a dissolve, no dip); A alone when B is empty
+		const mixAlpha = this.slots[1] ? [this.mix >= 1 ? 0 : 1, this.mix] : [1, 0];
 
 		for (let i = 0; i < this.slots.length; i++) {
 			const slot = this.slots[i];

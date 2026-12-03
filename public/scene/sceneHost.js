@@ -12,6 +12,21 @@ import {readPersistedParams} from "./sceneParams.js";
 
 const LOAD_TIMEOUT_MS = 10000;
 const MAX_ERRORS = 5;
+// Scene switch crossfade: the outgoing scene keeps running while the new one
+// fades in over it. 0 = hard cut. Set from panel S, stored in localStorage.
+const FADE_KEY = "vjSceneFade";
+const FADE_DEFAULT_MS = 800;
+const FADE_MAX_MS = 5000;
+const ease = (t) => t * t * (3 - 2 * t); // smoothstep: soft start and landing
+
+function readFadeMs() {
+	try {
+		const v = Number(localStorage.getItem(FADE_KEY));
+		return localStorage.getItem(FADE_KEY) == null || !Number.isFinite(v) ? FADE_DEFAULT_MS : Math.min(FADE_MAX_MS, Math.max(0, v));
+	} catch (_) {
+		return FADE_DEFAULT_MS;
+	}
+}
 
 // ctx.audio.spectrum: log-spaced bands, one per LED column of half the 240-wide
 // ceiling. Same AGC/curve as bass/mid/treble (audioAnalyzer._normalizeLevel).
@@ -122,6 +137,11 @@ export class SceneHost {
 
 		this.current = null; // {def, scene, ctx, node, errors}
 		this.currentId = null;
+		// during a crossfade: the scene being faded out (compositor slot 0) while
+		// `current` fades in on slot 1; null otherwise (current is on slot 0)
+		this.outgoing = null;
+		this._fade = null; // {start, ms}
+		this.fadeMs = readFadeMs();
 		this._moduleCache = new Map();
 		this._switching = null;
 		this._lastTime = performance.now();
@@ -281,18 +301,31 @@ export class SceneHost {
 				),
 			]);
 
-			this._teardownCurrent();
-			this.current = {def: merged, scene, ctx, node, errors: 0};
-			this.currentId = def.id;
-			this._lastTime = performance.now();
-
-			this.compositor.setSlot(0, {
+			const slot = {
 				surface: scene.surface,
 				fit: def.fit || meta.fit || "cover",
 				smooth: (def.smooth ?? meta.smooth) !== false,
 				mirror: !!(def.mirror ?? meta.mirror),
 				alpha: 1,
-			});
+			};
+			// a switch during a fade: land the running one first
+			this._endFade();
+			const fade = !carry && this.current && this.fadeMs > 0;
+			if (fade) {
+				// the old scene stays on slot 0 and keeps running; the new one fades in on slot 1
+				this.outgoing = this.current;
+				this.compositor.setSlot(1, slot);
+				this.compositor.mix = 0;
+				this._fade = {start: performance.now(), ms: this.fadeMs};
+			} else {
+				this._teardownCurrent();
+				this.compositor.setSlot(0, slot);
+				this.compositor.mix = 0;
+			}
+			this.current = {def: merged, scene, ctx, node, errors: 0};
+			this.currentId = def.id;
+			this._lastTime = performance.now();
+
 			this.lastError = null;
 			this._notifyChange();
 			return true;
@@ -356,18 +389,49 @@ export class SceneHost {
 		return this.switchTo(def.id);
 	}
 
+	/** Compositor slot showing `current`: 1 while it fades in, else 0. */
+	get _currentSlot() {
+		return this.outgoing ? 1 : 0;
+	}
+
+	_dispose(entry) {
+		try {
+			entry.scene.dispose?.();
+		} catch (err) {
+			console.warn(`[sceneHost] dispose failed for "${entry.def.id}":`, err);
+		}
+		removeSlot(entry.node);
+	}
+
+	/** Finish a crossfade now: drop the outgoing scene, current moves to slot 0. */
+	_endFade() {
+		if (!this.outgoing) return;
+		this._dispose(this.outgoing);
+		this.outgoing = null;
+		this._fade = null;
+		this.compositor.setSlot(0, this.compositor.slots[1]);
+		this.compositor.clearSlot(1);
+		this.compositor.mix = 0;
+	}
+
 	_teardownCurrent() {
+		this._endFade();
 		const cur = this.current;
 		if (!cur) return;
 		this.compositor.clearSlot(0);
-		try {
-			cur.scene.dispose?.();
-		} catch (err) {
-			console.warn(`[sceneHost] dispose failed for "${cur.def.id}":`, err);
-		}
-		removeSlot(cur.node);
+		this._dispose(cur);
 		this.current = null;
 		this.currentId = null;
+	}
+
+	/** Crossfade length for the next switches, ms (0 = hard cut). Stored. */
+	setFadeMs(ms) {
+		this.fadeMs = Math.min(FADE_MAX_MS, Math.max(0, Number(ms) || 0));
+		try {
+			localStorage.setItem(FADE_KEY, String(this.fadeMs));
+		} catch (_) {
+			/* not persisted */
+		}
 	}
 
 	// ------------------------------------------------------------- per-frame
@@ -416,10 +480,33 @@ export class SceneHost {
 			this._audioWarned = true;
 		}
 
+		// crossfade: the outgoing scene keeps moving underneath
+		const out = this.outgoing;
+		if (out) {
+			const t = this._fade ? Math.min(1, (now - this._fade.start) / Math.max(1, this._fade.ms)) : 1;
+			if (t >= 1) this._endFade();
+			else {
+				this.compositor.mix = ease(t);
+				out.ctx.dt = dt;
+				out.ctx.time += dt;
+				out.ctx.frame++;
+				try {
+					this._sampleAudio(out.ctx.audio);
+					await out.scene.render?.(out.ctx);
+					const s0 = this.compositor.slots[0];
+					if (s0) s0.surface = out.scene.surface;
+				} catch (err) {
+					// a failing outgoing scene just ends the fade early
+					console.warn(`[sceneHost] outgoing scene "${out.def.id}" failed during the fade:`, err);
+					this._endFade();
+				}
+			}
+		}
+
 		try {
 			await cur.scene.render?.(ctx);
 			// The surface identity can change across a resize.
-			const slot = this.compositor.slots[0];
+			const slot = this.compositor.slots[this._currentSlot];
 			if (slot) slot.surface = cur.scene.surface;
 		} catch (err) {
 			cur.errors++;
@@ -445,9 +532,10 @@ export class SceneHost {
 		const cur = this.current;
 		if (!cur) return;
 		const size = this._surfaceSizeFor(cur.def);
+		if (this.outgoing) this._endFade(); // don't resize a scene that is on its way out
 		try {
 			cur.scene.resize?.(size.width, size.height);
-			const slot = this.compositor.slots[0];
+			const slot = this.compositor.slots[this._currentSlot];
 			if (slot) slot.surface = cur.scene.surface;
 		} catch (err) {
 			console.warn(`[sceneHost] resize failed for "${cur.def.id}":`, err);

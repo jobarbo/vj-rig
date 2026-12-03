@@ -269,7 +269,9 @@ async function initScenes(canvasW, canvasH) {
 function setupAudioReactive() {
 	if (typeof audioKnob === "undefined") return;
 
-	audioKnob.setSource("s1"); // Roland S-1 USB audio; falls back to default mic if not found
+	// The audio input opens only while something uses the sound (a ♪ link in play,
+	// an audio scene); panel A "Input" picks which one — see public/audio/audioInput.js.
+	window.audioInput?.init();
 	// Sound → param links are editable live (♪ next to a param in E / S, list in A)
 	// and stored in localStorage: see public/audio/audioLinks.js. The three that
 	// used to be hardcoded here are its defaults.
@@ -287,6 +289,7 @@ function setupAudioReactive() {
 		const hint = debugPanel.el?.querySelector(".debug-panel__hint");
 		if (title) title.textContent = "Audio";
 		if (hint) hint.textContent = "A";
+		window.audioInput?.mountPanel(debugPanel.el);
 		window.audioLinksPanel?.mountAudioPanel(debugPanel.el);
 	}
 
@@ -319,6 +322,7 @@ function startPanelLoop() {
 	if (panelLoopId !== null) return;
 	const tick = () => {
 		if (typeof audioKnob !== "undefined") audioKnob.update(); // analysis + beat pulse
+		window.audioInput?.update(); // open the input only while something uses the sound
 		window.audioLinks?.update(); // sound → params
 		window.lfos?.update(); // LFOs → params (after the sound: an LFO wins on a shared param)
 		if (typeof debugPanel !== "undefined") debugPanel.update();

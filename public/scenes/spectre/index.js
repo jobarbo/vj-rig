@@ -19,6 +19,7 @@ const BEAT_COOLDOWN_S = 0.12;
 export const meta = {
 	name: "Spectre",
 	kind: "glsl",
+	audio: true, // an audio visualiser: the input opens while it's on screen (audio/audioInput.js)
 	frag: "spectre.frag",
 	size: [240, 20],
 	fit: "stretch",

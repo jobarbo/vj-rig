@@ -178,6 +178,11 @@ class ScenePanel {
 				<button type="button" class="shader-effects-panel__apply scene-panel__btn" data-act="reset" title="Reset every param to its default">reset</button>
 				<button type="button" class="shader-effects-panel__apply scene-panel__btn" data-act="copy" title="Copy current values as JSON (paste into meta.params)">copy</button>
 			</div>
+			<div class="shader-effects-panel__output-row scene-panel__fade" title="Crossfade when switching scenes (0 = hard cut)">
+				<span class="shader-effects-panel__output-label">fade</span>
+				<input type="range" class="shader-effects-panel__slider scene-panel__fade-range" data-ref="fade" min="0" max="5" step="0.05" />
+				<span class="scene-panel__fade-value" data-ref="fadeValue"></span>
+			</div>
 			<div class="shader-effects-panel__list" data-ref="list"></div>
 		`;
 		document.body.appendChild(panel);
@@ -186,6 +191,21 @@ class ScenePanel {
 		this.listEl = panel.querySelector('[data-ref="list"]');
 		this.errorEl = panel.querySelector('[data-ref="error"]');
 		this.presetsEl = panel.querySelector('[data-ref="presets"]');
+
+		// scene switch crossfade length (sceneHost.fadeMs, stored)
+		const fade = panel.querySelector('[data-ref="fade"]');
+		const fadeValue = panel.querySelector('[data-ref="fadeValue"]');
+		const showFade = (s) => (fadeValue.textContent = s > 0 ? `${s.toFixed(2)} s` : "cut");
+		const fadeS = (window.sceneHost?.fadeMs ?? 800) / 1000;
+		fade.value = String(fadeS);
+		showFade(fadeS);
+		fade.addEventListener("input", () => {
+			const s = Number(fade.value);
+			showFade(s);
+			window.sceneHost?.setFadeMs(s * 1000);
+		});
+		fade.addEventListener("keydown", (e) => e.stopPropagation());
+		fade.addEventListener("change", () => fade.blur());
 
 		this.presetsEl.addEventListener("change", () => {
 			const name = this.presetsEl.value;

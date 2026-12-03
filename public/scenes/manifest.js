@@ -21,11 +21,13 @@
 
 export const SCENES = [
 	{id: "plasma", name: "Plasma", kind: "glsl"},
-	{id: "orbit", name: "Orbit", kind: "p5"},
-	{id: "camera", name: "Camera", kind: "camera"},
-	{id: "_spike", name: "Spike (dev)", kind: "p5"},
+	{id: "stack", name: "Stack", kind: "glsl"},
+	{id: "tunnel", name: "Tunnel", kind: "glsl"},
+	{id: "moire", name: "Moiré", kind: "glsl"},
 	{id: "flux", name: "Flux", kind: "glsl"},
 	{id: "spectre", name: "Spectre", kind: "glsl"},
+	{id: "camera", name: "Camera", kind: "camera"},
+	// off the list, folders kept: {id: "orbit", kind: "p5"}, {id: "_spike", kind: "p5"}
 ];
 
 export default SCENES;

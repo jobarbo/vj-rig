@@ -2003,3 +2003,21 @@ canvas.p5Canvas.is-smooth {
 .debug-panel *::-webkit-scrollbar {
 	display: none; /* Safari, older Chrome */
 }
+
+/* panel S: scene switch crossfade */
+.scene-panel__fade {
+	align-items: center;
+	gap: 8px;
+}
+
+.scene-panel__fade-range {
+	flex: 1;
+	min-width: 0;
+}
+
+.scene-panel__fade-value {
+	flex: 0 0 52px;
+	text-align: right;
+	opacity: 0.8;
+	font-size: 10px;
+}
