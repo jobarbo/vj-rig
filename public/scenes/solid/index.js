@@ -1,4 +1,4 @@
-// solid — a plain flat background: black, white, or anything in between.
+f; // solid — a plain flat background: black, white, or anything in between.
 // `white` flips between black and white; `level` is the brightness (0 = black,
 // 1 = white) so a MIDI knob / LFO / sound can fade between the two. Hue and
 // saturation are there if you want a tinted flat colour, but default to grey.

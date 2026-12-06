@@ -499,13 +499,31 @@
 	 * switch one effect); a knob learned on a control drops the panel-M ("s1")
 	 * maps of that control in that bank (it always silenced them).
 	 */
+	/**
+	 * One knob = one param per bank. A knob (CC / aftertouch) learned on a target
+	 * leaves whatever else it drove in that bank — before, the old binding stayed
+	 * and the knob drove both. A learn into "global" also drops the knob's row in
+	 * the pattern bank playing right now, which would shadow it (activeRows
+	 * prefers the current bank) and make the new learn look dead. Other pattern
+	 * banks keep their own meaning for the knob. A scene param of another scene
+	 * stays: it only fires while that scene is on screen. Keys (notes) may still
+	 * drive several targets.
+	 */
+	function knobTakenOver(x, b, key) {
+		if (b.origin !== "learn" || b.kind === "note") return false;
+		if (!sameControl(x, b.chan, b.kind, b.num) || targetKey(x.target) === key) return false;
+		if (b.target.type === "scene" && x.target.type === "scene" && x.target.scene !== b.target.scene) return false;
+		return bankOf(x) === bankOf(b) || (bankOf(b) === "global" && bankOf(x) === currentBank());
+	}
+
 	function add(entry) {
 		const b = {bank: "global", origin: "learn", ...entry};
 		const key = targetKey(b.target);
 		bindings = bindings.filter(
 			(x) =>
 				!(b.origin !== "note" && targetKey(x.target) === key && x.kind === b.kind && bankOf(x) === bankOf(b)) &&
-				!(b.origin !== "s1" && b.kind === "cc" && x.origin === "s1" && bankOf(x) === bankOf(b) && sameControl(x, b.chan, "cc", b.num)),
+				!(b.origin !== "s1" && b.kind === "cc" && x.origin === "s1" && bankOf(x) === bankOf(b) && sameControl(x, b.chan, "cc", b.num)) &&
+				!knobTakenOver(x, b, key),
 		);
 		bindings.push(b);
 		changed();
