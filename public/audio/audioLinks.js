@@ -138,7 +138,7 @@
 	function write(t, value) {
 		const se = g("shaderEffects");
 		if (t.type === "scene") {
-			if (sceneVisible(t)) window.sceneParams?.set(t.param, value);
+			if (sceneVisible(t)) window.sceneParams?.set(t.param, value, {immediate: true});
 			return;
 		}
 		if (!se?.effectsConfig?.[t.effect]) return;

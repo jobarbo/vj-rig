@@ -8,7 +8,7 @@
 import {Compositor} from "./compositor.js";
 import {createSlot, removeSlot} from "./stage.js";
 import {createP5Scene} from "./runtime/p5Scene.js";
-import {readPersistedParams} from "./sceneParams.js";
+import {readPersistedParams, stepParams} from "./sceneParams.js";
 
 const LOAD_TIMEOUT_MS = 10000;
 const MAX_ERRORS = 5;
@@ -205,6 +205,7 @@ export class SceneHost {
 	_buildContext(def) {
 		const base = `${scenePath(def)}/`;
 		const {width, height} = this._surfaceSizeFor(def);
+		const params = this._buildParams(def.id, def.meta || {});
 		return {
 			id: def.id,
 			base,
@@ -215,7 +216,8 @@ export class SceneHost {
 			frame: 0,
 			time: 0,
 			dt: 1 / 60,
-			params: this._buildParams(def.id, def.meta || {}),
+			params, // rendered values: glide toward `targets` (see sceneParams.stepParams)
+			targets: {...params}, // requested values: what panel / MIDI / presets write
 			audio: emptyAudio(),
 			host: {width: this.hostSize.width, height: this.hostSize.height},
 		};
@@ -277,8 +279,10 @@ export class SceneHost {
 			const ctx = this._buildContext(merged);
 			if (carry) {
 				// Hot reload: keep the live look. Only params the new code still declares.
+				const carryTargets = carry.targets || carry.params;
 				for (const k of Object.keys(ctx.params)) {
 					if (k in carry.params) ctx.params[k] = carry.params[k];
+					if (k in carryTargets) ctx.targets[k] = carryTargets[k];
 				}
 				ctx.time = carry.time;
 				ctx.frame = carry.frame;
@@ -366,7 +370,7 @@ export class SceneHost {
 
 	async _reload(id) {
 		const cur = this.current?.def.id === id ? this.current : null;
-		const carry = cur ? {params: {...cur.ctx.params}, time: cur.ctx.time, frame: cur.ctx.frame} : null;
+		const carry = cur ? {params: {...cur.ctx.params}, targets: {...(cur.ctx.targets || cur.ctx.params)}, time: cur.ctx.time, frame: cur.ctx.frame} : null;
 		this._moduleCache.delete(id);
 		this._quarantined.delete(id);
 		this._versions.set(id, Date.now());
@@ -470,6 +474,7 @@ export class SceneHost {
 		ctx.dt = dt;
 		ctx.time += dt;
 		ctx.frame++;
+		stepParams(ctx, cur.def.meta?.params, dt);
 		ctx.host.width = this.hostSize.width;
 		ctx.host.height = this.hostSize.height;
 		try {
@@ -491,6 +496,7 @@ export class SceneHost {
 				out.ctx.time += dt;
 				out.ctx.frame++;
 				try {
+					stepParams(out.ctx, out.def.meta?.params, dt);
 					this._sampleAudio(out.ctx.audio);
 					await out.scene.render?.(out.ctx);
 					const s0 = this.compositor.slots[0];

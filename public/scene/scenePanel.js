@@ -183,6 +183,11 @@ class ScenePanel {
 				<input type="range" class="shader-effects-panel__slider scene-panel__fade-range" data-ref="fade" min="0" max="5" step="0.05" />
 				<span class="scene-panel__fade-value" data-ref="fadeValue"></span>
 			</div>
+			<div class="shader-effects-panel__output-row scene-panel__fade" title="Param changes glide to their new value over this time (0 = jump). LFOs and audio links are not affected.">
+				<span class="shader-effects-panel__output-label">glide</span>
+				<input type="range" class="shader-effects-panel__slider scene-panel__fade-range" data-ref="glide" min="0" max="2" step="0.01" />
+				<span class="scene-panel__fade-value" data-ref="glideValue"></span>
+			</div>
 			<div class="shader-effects-panel__list" data-ref="list"></div>
 		`;
 		document.body.appendChild(panel);
@@ -206,6 +211,21 @@ class ScenePanel {
 		});
 		fade.addEventListener("keydown", (e) => e.stopPropagation());
 		fade.addEventListener("change", () => fade.blur());
+
+		// param glide time (sceneParams.glide, stored)
+		const glide = panel.querySelector('[data-ref="glide"]');
+		const glideValue = panel.querySelector('[data-ref="glideValue"]');
+		const showGlide = (s) => (glideValue.textContent = s > 0 ? `${s.toFixed(2)} s` : "off");
+		const glideS = window.sceneParams?.glide ?? 0;
+		glide.value = String(glideS);
+		showGlide(glideS);
+		glide.addEventListener("input", () => showGlide(window.sceneParams?.setGlide(Number(glide.value)) ?? 0));
+		glide.addEventListener("dblclick", () => {
+			glide.value = "0.25";
+			showGlide(window.sceneParams?.setGlide(0.25) ?? 0);
+		});
+		glide.addEventListener("keydown", (e) => e.stopPropagation());
+		glide.addEventListener("change", () => glide.blur());
 
 		this.presetsEl.addEventListener("change", () => {
 			const name = this.presetsEl.value;
@@ -292,7 +312,7 @@ class ScenePanel {
 		}
 
 		for (const def of defs) {
-			this.listEl.appendChild(this._createControl(def, cur.ctx.params[def.name]));
+			this.listEl.appendChild(this._createControl(def, window.sceneParams?.get(def.name) ?? cur.ctx.params[def.name]));
 		}
 	}
 
@@ -448,7 +468,8 @@ class ScenePanel {
 
 		for (const [name, control] of this.controls) {
 			this._refreshLive(name, control);
-			const value = cur.ctx.params[name];
+			// the target, not the gliding value: the slider shouldn't trail the gesture
+			const value = window.sceneParams?.get(name) ?? cur.ctx.params[name];
 			if (value === undefined) continue;
 			if (control.slider.type === "checkbox") {
 				if (document.activeElement !== control.slider) control.slider.checked = !!value;

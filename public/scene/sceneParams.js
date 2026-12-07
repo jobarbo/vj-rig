@@ -16,6 +16,22 @@ const VALUES_KEY = (id) => `vjSceneParams.${id}`;
 const PRESETS_KEY = (id) => `vjScenePresets.${id}`;
 const PERSIST_DEBOUNCE_MS = 400;
 
+// Glide: param changes ease toward their target instead of jumping. ctx.params
+// holds the RENDERED value (what runtimes and scene code read every frame);
+// ctx.targets holds the REQUESTED value (what get/snapshot/persist see).
+// stepParams() closes the gap once per frame, frame-rate independent.
+const GLIDE_KEY = "vjSceneGlide";
+const GLIDE_DEFAULT = 0.25; // seconds to cover ~95% of a change
+export const GLIDE_MAX = 2;
+const clampGlide = (s) => Math.min(GLIDE_MAX, Math.max(0, Number(s) || 0));
+let glideSeconds = GLIDE_DEFAULT;
+try {
+	const raw = localStorage.getItem(GLIDE_KEY);
+	if (raw != null && Number.isFinite(Number(raw))) glideSeconds = clampGlide(raw);
+} catch (_) {
+	/* no storage: keep the default */
+}
+
 function readJson(key, fallback) {
 	try {
 		const raw = localStorage.getItem(key);
@@ -61,12 +77,47 @@ export function readPersistedParams(id, defs) {
 	return out;
 }
 
+/** ctx.targets, or ctx.params for a context built before targets existed. */
+const targetsOf = (ctx) => ctx.targets || ctx.params;
+
+/** Glide time for one param: its own `smooth` (seconds) wins over the global one. */
+function glideFor(def) {
+	if (def.type === "bool" || def.integer) return 0;
+	const own = Number(def.smooth);
+	return def.smooth != null && Number.isFinite(own) ? Math.max(0, own) : glideSeconds;
+}
+
+/**
+ * Move ctx.params toward ctx.targets by one frame of dt seconds. Exponential
+ * approach with tau = glide / 3, so ~95% of the way after `glide` seconds
+ * whatever the frame rate; snaps once the remaining gap is negligible.
+ */
+export function stepParams(ctx, defs, dt) {
+	const targets = ctx?.targets;
+	if (!targets || targets === ctx.params) return;
+	for (const def of defs || []) {
+		const name = def?.name;
+		if (!name || !(name in targets)) continue;
+		const target = targets[name];
+		const cur = ctx.params[name];
+		if (cur === target) continue;
+		const glide = glideFor(def);
+		if (glide <= 0 || typeof target !== "number" || typeof cur !== "number" || !Number.isFinite(cur)) {
+			ctx.params[name] = target;
+			continue;
+		}
+		const next = cur + (target - cur) * (1 - Math.exp((-3 * Math.max(0, dt)) / glide));
+		const eps = 1e-5 * Math.max(1e-6, Math.abs((def.max ?? 1) - (def.min ?? 0)));
+		ctx.params[name] = Math.abs(target - next) < eps ? target : next;
+	}
+}
+
 let persistTimer = null;
 function schedulePersist() {
 	clearTimeout(persistTimer);
 	persistTimer = setTimeout(() => {
 		const cur = activeSlot();
-		if (cur) writeJson(VALUES_KEY(cur.def.id), {...cur.ctx.params});
+		if (cur) writeJson(VALUES_KEY(cur.def.id), {...targetsOf(cur.ctx)});
 	}, PERSIST_DEBOUNCE_MS);
 }
 
@@ -87,17 +138,37 @@ export const sceneParams = {
 		return cur ? cur.def.meta?.params || [] : [];
 	},
 
-	/** Current value, or undefined if there's no active scene or param. */
-	get(name) {
-		const cur = activeSlot();
-		return cur ? cur.ctx.params[name] : undefined;
+	/** Global glide time in seconds (0 = params jump, as before). */
+	get glide() {
+		return glideSeconds;
+	},
+
+	setGlide(seconds) {
+		glideSeconds = clampGlide(seconds);
+		try {
+			localStorage.setItem(GLIDE_KEY, String(glideSeconds));
+		} catch (_) {
+			/* not persisted, still applied */
+		}
+		return glideSeconds;
 	},
 
 	/**
-	 * Clamp and write. Returns false on an unknown param or no active scene —
-	 * mirrors updateEffectParam's silent no-op on an unknown effect/param.
+	 * Requested value (the glide target), or undefined if there's no active
+	 * scene or param. The value being rendered right now is ctx.params[name].
 	 */
-	set(name, value) {
+	get(name) {
+		const cur = activeSlot();
+		return cur ? targetsOf(cur.ctx)[name] : undefined;
+	},
+
+	/**
+	 * Clamp and write the target; the rendered value glides there. Pass
+	 * {immediate: true} to jump (LFOs and audio links already shape their own
+	 * motion). Returns false on an unknown param or no active scene — mirrors
+	 * updateEffectParam's silent no-op on an unknown effect/param.
+	 */
+	set(name, value, {immediate = false} = {}) {
 		const cur = activeSlot();
 		if (!cur) return false;
 		const def = defFor(name);
@@ -105,10 +176,12 @@ export const sceneParams = {
 
 		const v = coerce(def, value);
 		if (v === undefined) return false;
-		if (cur.ctx.params[name] !== v) {
-			cur.ctx.params[name] = v;
+		const targets = targetsOf(cur.ctx);
+		if (targets[name] !== v) {
+			targets[name] = v;
 			schedulePersist();
 		}
+		if (immediate || glideFor(def) <= 0) cur.ctx.params[name] = v;
 		return true;
 	},
 
@@ -124,7 +197,7 @@ export const sceneParams = {
 	/** Plain copy of the active scene's current values. */
 	snapshot() {
 		const cur = activeSlot();
-		return cur ? {...cur.ctx.params} : {};
+		return cur ? {...targetsOf(cur.ctx)} : {};
 	},
 
 	/** Write several values at once (unknown names are skipped). */

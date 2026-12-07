@@ -172,7 +172,7 @@
 
 	function write(t, value) {
 		if (t.type === "scene") {
-			if (sceneVisible(t)) window.sceneParams?.set(t.param, value);
+			if (sceneVisible(t)) window.sceneParams?.set(t.param, value, {immediate: true});
 			return;
 		}
 		const se = g("shaderEffects");

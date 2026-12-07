@@ -27,8 +27,8 @@ export const SCENES = [
 	{id: "flux", name: "Flux", kind: "glsl"},
 	{id: "spectre", name: "Spectre", kind: "glsl"},
 	{id: "camera", name: "Camera", kind: "camera"},
-	{id: "solid", name: "Solid", kind: "glsl"},
 	{id: "caustics", name: "Caustics", kind: "glsl"},
+	{id: "solid", name: "Solid", kind: "glsl"},
 	// off the list, folders kept: {id: "orbit", kind: "p5"}, {id: "_spike", kind: "p5"}
 ];
 

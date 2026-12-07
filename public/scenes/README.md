@@ -82,7 +82,8 @@ in `setup` is fine.
 | `width`, `height` | your surface size |
 | `frame` | frames since **this scene** started (not the rig's `frameCount`) |
 | `time`, `dt` | seconds since this scene started / since last frame (`dt` clamped to 0.1) |
-| `params` | your declared params, live values |
+| `params` | your declared params, rendered values (they glide toward `targets`) |
+| `targets` | the values last requested by the panel / MIDI / presets |
 | `audio` | `bass mid treble energy volume subBass lowMid highMid presence beat beatPulse spectrum` |
 | `host` | `{width, height}` of `mainCanvas` — may differ from your surface |
 | `id`, `base`, `asset(name)` | your scene id, folder URL, and an asset path helper |
@@ -192,6 +193,21 @@ of `updateEffectParam` in [`sketch-shaders.js`](../shaders/sketch-shaders.js)
 and routes to `window.sceneParams`, clamping to the param's declared
 `min`/`max` and rounding if `integer: true`. An unknown param name is a silent
 no-op, same as an unknown shader param.
+
+### Glide
+
+Param changes don't jump: `sceneParams.set()` writes `ctx.targets`, and every
+frame the host eases `ctx.params` toward it (~95% of the way after the
+**glide** time, frame-rate independent). Your scene keeps reading
+`ctx.params`, and the uniforms follow. `sceneParams.get()` returns the target.
+
+- The `glide` row in panel `V` sets the global time (0–2 s, `off` = jump as
+  before; double-click resets to 0.25 s). It's stored in `localStorage.vjSceneGlide`.
+- Per param, `smooth: <seconds>` in `meta.params` overrides it; `smooth: 0`
+  always jumps.
+- `bool` and `integer` params always jump.
+- LFOs and audio links write with `{immediate: true}` and skip the glide (they
+  already shape their own motion).
 
 Scene params deliberately do **not** live in `shaderEffects.effectsConfig`:
 `importPanelConfig()` replaces `effectsConfig` wholesale and silently drops
