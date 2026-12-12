@@ -47,7 +47,7 @@ const SCENE_KEY_TIMEOUT_MS = 500;
 const DEBUG_CONFIG = {
 	DEFAULT_PIXEL_DENSITY_DESKTOP: 1,
 	DEFAULT_PIXEL_DENSITY_MOBILE: 1,
-	HELP_TEXT: "Keys: H help · E effects · S scenes · M MIDI · A audio · L loop · G guides · C controls · Esc close · digits = scene",
+	HELP_TEXT: "Keys: H help · E effects · S scenes · M MIDI · A audio · O LFO · P plafond 3D · L loop · G guides · C controls · Esc close · digits = scene",
 };
 
 const MIDI_CLOCK_CONFIG = {
@@ -450,6 +450,8 @@ async function draw() {
 
 	const isSketchComplete = maxFrames != null && sketchFrame >= maxFrames;
 	renderOutput(isSketchComplete);
+	// 3D ceiling preview (P): reads the output now, while the WebGL buffer still holds it
+	window.ceilingView?.frame(drawingContext?.canvas);
 	notifyFirstFrameReady();
 }
 
@@ -497,6 +499,16 @@ function toggleSymmetryDebug() {
 	console.log("Symmetry debug toggled: ", on);
 }
 
+// Loaded on first use: three.js stays out of the boot path.
+async function toggleCeilingView() {
+	try {
+		if (!window.ceilingView) await import("./ceiling/ceilingView.js");
+		window.ceilingView.toggle();
+	} catch (error) {
+		console.warn("[sketch] ceiling view failed to load:", error);
+	}
+}
+
 function toggleControls() {
 	const controls = document.getElementById("controls");
 	if (controls && !controls.classList.toggle("hide")) closeOtherPanels(controls);
@@ -511,6 +523,7 @@ const SHORTCUTS = [
 	{keys: ["m"], label: "M", text: "MIDI panel: S-1 knobs & keys, Perform (banks, presets, looks)", run: () => togglePanel(window.midiPanel)},
 	{keys: ["a"], label: "A", text: "Audio panel: levels, beat, FPS", run: () => typeof debugPanel !== "undefined" && togglePanel(debugPanel)},
 	{keys: ["o"], label: "O", text: "LFO panel: oscillators and the params they drive (∿ in E / S maps one)", run: () => togglePanel(window.lfoPanel)},
+	{keys: ["p"], label: "P", text: "Plafond 3D: the output on the 240×20 LED ceiling (drag to orbit)", run: toggleCeilingView},
 	{keys: ["l"], label: "L", text: "Loop countdown (shown in the audio panel)", run: () => toggleLoopCountdown()},
 	{keys: ["g"], label: "G", text: "Guides: symmetry debug", run: toggleSymmetryDebug},
 	{keys: ["c"], label: "C", text: "Download controls", run: toggleControls},

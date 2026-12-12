@@ -24,6 +24,7 @@ Optional seed: `http://localhost:3301/?seed=my-show-seed`
 | `M` | MIDI panel (S-1 knobs + keys, Perform: banks, presets, looks) |
 | `A` | Audio panel (levels, beat, FPS) |
 | `O` | LFO panel (oscillators and the params they drive) |
+| `P` | Plafond 3D: the output on the LED ceiling (240×20, 10 bays, diffusing plexi). Drag inside to orbit; drag the title bar to move the window (double-click: back to the bottom right), the bottom-right corner to resize it. ⚙ ▸ room sets the room size (width, height, bay depth; 2 m of floor in front of the LED ceiling for the booth), ⚙ ▸ camera the camera position (x across, y height, z = distance from the far wall); the camera always stays inside the room — `public/ceiling/ceilingView.js` |
 | `L` | Loop countdown (in the audio panel) |
 | `G` | Guides: symmetry debug |
 | `C` | Toggle download controls |
